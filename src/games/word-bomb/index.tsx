@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
   DEFAULT_WB_CONFIG,
@@ -43,18 +43,100 @@ const WbSettings: React.FC<GameSettingsProps<WordBombConfig>> = ({ config, onCha
   </div>
 );
 
-const WbBoard: React.FC<GameBoardProps<WordBombState, WordBombAction>> = ({ view, myPlayerId, dispatch }) => {
+const WbBoard: React.FC<GameBoardProps<WordBombState, WordBombAction>> = ({ view, myPlayerId, isHost, dispatch }) => {
   const [word, setWord] = useState('');
+  const [remainingMs, setRemainingMs] = useState<number>(view.config.fuseSec * 1000);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const boomedSeqRef = useRef<number>(-1);
   const active = view.players[view.currentTurnIndex];
   const isMyTurn = active?.id === myPlayerId && !view.winnerId;
+  const totalMs = Math.max(1000, view.config.fuseSec * 1000);
+
+  // Smooth ticking bomb fuse countdown (and Host triggers BOOM when time runs out!)
+  useEffect(() => {
+    if (!view.fuseDeadline || view.winnerId) {
+      setRemainingMs(0);
+      return;
+    }
+    const deadline = view.fuseDeadline;
+    const seq = view.seq;
+    const tick = () => {
+      const rem = Math.max(0, deadline - Date.now());
+      setRemainingMs(rem);
+      if (rem <= 0 && isHost && boomedSeqRef.current !== seq && isMyTurn) {
+        boomedSeqRef.current = seq;
+        dispatch({ type: 'BOOM' });
+      }
+    };
+    tick();
+    const id = setInterval(tick, 100);
+    return () => clearInterval(id);
+  }, [view.fuseDeadline, view.seq, view.winnerId, isHost, isMyTurn, dispatch]);
+
+  // Also ensure Host explodes a timed-out remote guest (wait: only host triggers via forceSkip/timer, or direct? Only active player can BOOM in reducer, so we use a dedicated effect if host owns turn; remote players trigger their own BOOM when their fuse hits 0!)
+  useEffect(() => {
+    if (!view.fuseDeadline || view.winnerId || !isMyTurn) return;
+    const deadline = view.fuseDeadline;
+    const seq = view.seq;
+    const msLeft = deadline - Date.now();
+    if (msLeft <= 0) {
+      if (boomedSeqRef.current !== seq) {
+        boomedSeqRef.current = seq;
+        dispatch({ type: 'BOOM' });
+      }
+      return;
+    }
+    const t = setTimeout(() => {
+      if (boomedSeqRef.current !== seq) {
+        boomedSeqRef.current = seq;
+        dispatch({ type: 'BOOM' });
+      }
+    }, msLeft + 20);
+    return () => clearTimeout(t);
+  }, [view.fuseDeadline, view.seq, view.winnerId, isMyTurn, dispatch]);
+
+  // Keep input focused automatically whenever it becomes my turn!
+  useEffect(() => {
+    if (isMyTurn) {
+      const t = requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+      return () => cancelAnimationFrame(t);
+    }
+  }, [isMyTurn, view.seq]);
+
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const pct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
+  const urgent = remainingMs > 0 && remainingMs <= 3000;
 
   return (
     <div className="flex flex-1 flex-col gap-3 w-full max-w-md mx-auto px-3 pb-4">
-      <div className="glass-panel rounded-3xl p-6 text-center space-y-2 border-2 border-rose-500/45 shadow-[0_0_28px_rgba(244,63,94,0.18)]">
-        <div className="text-[11px] uppercase font-bold tracking-widest text-rose-300">
-          💣 Beat the Fuse
+      <div
+        className={`glass-panel rounded-3xl p-5 text-center space-y-2.5 border-2 transition ${
+          urgent
+            ? 'border-rose-400 shadow-[0_0_32px_rgba(244,63,94,0.38)] animate-pulse'
+            : 'border-rose-500/45 shadow-[0_0_24px_rgba(244,63,94,0.16)]'
+        }`}
+      >
+        <div className="flex items-center justify-between text-[11px] uppercase font-bold tracking-widest">
+          <span className="text-rose-300">💣 Beat the Fuse</span>
+          <span className={`font-mono text-base font-black ${urgent ? 'text-rose-300' : 'text-amber-300'}`}>
+            {view.winnerId ? 'DONE' : `${remainingSec}s`}
+          </span>
         </div>
-        <div className="text-4xl font-black text-amber-300 tracking-wide leading-tight">
+
+        {/* Live Shrinking Fuse Bar */}
+        <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden">
+          <div
+            className="h-full rounded-full transition-[width] duration-100 ease-linear"
+            style={{
+              width: `${pct}%`,
+              backgroundColor: urgent ? '#FB7185' : pct > 50 ? '#34D399' : '#FBBF24',
+            }}
+          />
+        </div>
+
+        <div className="text-4xl font-black text-amber-300 tracking-wide leading-tight pt-1">
           {view.prompt}
         </div>
         <div className="text-xs text-slate-300">{view.lastBanner}</div>
@@ -73,12 +155,46 @@ const WbBoard: React.FC<GameBoardProps<WordBombState, WordBombAction>> = ({ view
         ))}
       </div>
 
-      {isMyTurn && (
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!word.trim()) return; dispatch({ type: 'SUBMIT', word }); setWord(''); }}>
-          <input value={word} onChange={(e) => setWord(e.target.value)} placeholder="Type fast & pass the bomb..." className="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" />
-          <button type="submit" className="rounded-xl bg-rose-500 px-4 text-sm font-black text-white cursor-pointer">Pass</button>
-        </form>
-      )}
+      {/* Always-mounted input so focus is NEVER dropped between turns */}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!isMyTurn || !word.trim()) return;
+          dispatch({ type: 'SUBMIT', word });
+          setWord('');
+          inputRef.current?.focus();
+        }}
+      >
+        <input
+          ref={inputRef}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={word}
+          onChange={(e) => setWord(e.target.value)}
+          disabled={Boolean(view.winnerId)}
+          placeholder={
+            isMyTurn
+              ? 'Type fast & hit Enter...'
+              : active
+                ? `Waiting for ${active.nickname} (type ahead!)`
+                : 'Match finished'
+          }
+          className={`flex-1 rounded-xl bg-slate-950 border px-3 py-2.5 text-sm text-white transition focus:outline-none ${
+            isMyTurn
+              ? 'border-rose-400/80 focus:border-cyan-400'
+              : 'border-slate-800 opacity-75'
+          }`}
+        />
+        <button
+          type="submit"
+          disabled={!isMyTurn || !word.trim()}
+          className="rounded-xl bg-rose-500 hover:bg-rose-400 disabled:bg-slate-800 disabled:text-slate-500 px-4 text-sm font-black text-white cursor-pointer disabled:cursor-not-allowed transition"
+        >
+          Pass
+        </button>
+      </form>
 
       {view.lastWord && view.lastPlayerId !== myPlayerId && !view.winnerId && (
         <button type="button" onClick={() => dispatch({ type: 'DISPUTE' })} className="rounded-xl border border-amber-400/50 bg-amber-500/15 py-2 text-xs font-bold text-amber-200 cursor-pointer">

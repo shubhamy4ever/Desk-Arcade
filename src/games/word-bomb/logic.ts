@@ -26,6 +26,7 @@ export interface WordBombState {
   lastWord: string | null;
   lastPlayerId: string | null;
   lastBanner: string | null;
+  fuseDeadline: number | null;
   winnerId: string | null;
   seq: number;
 }
@@ -75,6 +76,7 @@ export function createInitialWordBombState(
     lastWord: null,
     lastPlayerId: null,
     lastBanner: `Bomb armed (${safe.fuseSec}s)! Pass it fast!`,
+    fuseDeadline: Date.now() + safe.fuseSec * 1000,
     winnerId: null,
     seq: 0,
   };
@@ -108,6 +110,7 @@ export function reduceWordBomb(
         lastWord: null,
         lastPlayerId: null,
         lastBanner: `Disputed "${state.lastWord}" — ${state.players[idx]?.nickname} loses a life!`,
+        fuseDeadline: winnerId ? null : Date.now() + state.config.fuseSec * 1000,
         winnerId,
         seq: state.seq + 1,
       },
@@ -133,6 +136,7 @@ export function reduceWordBomb(
         requiredLetter: nextP.req,
         currentTurnIndex: winnerId ? pIdx : nextAlive(players, pIdx),
         lastBanner: `💥 BOOM! ${active.nickname} lost a life!`,
+        fuseDeadline: winnerId ? null : Date.now() + state.config.fuseSec * 1000,
         winnerId,
         seq: state.seq + 1,
       },
@@ -175,6 +179,7 @@ export function reduceWordBomb(
       lastPlayerId: senderPlayerId,
       currentTurnIndex: nextAlive(state.players, pIdx),
       lastBanner: `${active.nickname}: "${norm}" ✓`,
+      fuseDeadline: Date.now() + state.config.fuseSec * 1000,
       seq: state.seq + 1,
     },
   };

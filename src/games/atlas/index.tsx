@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
   DEFAULT_ATLAS_CONFIG,
@@ -34,8 +34,16 @@ const AtlasSettings: React.FC<GameSettingsProps<AtlasConfig>> = ({ config, onCha
 
 const AtlasBoard: React.FC<GameBoardProps<AtlasState, AtlasAction>> = ({ view, myPlayerId, dispatch }) => {
   const [input, setInput] = useState('');
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const active = view.players[view.currentTurnIndex];
   const isMyTurn = active?.id === myPlayerId && !view.winnerId;
+
+  useEffect(() => {
+    if (isMyTurn) {
+      const t = requestAnimationFrame(() => inputRef.current?.focus());
+      return () => cancelAnimationFrame(t);
+    }
+  }, [isMyTurn, view.seq]);
 
   return (
     <div className="flex flex-1 flex-col gap-3 w-full max-w-md mx-auto px-3 pb-4">
@@ -62,20 +70,41 @@ const AtlasBoard: React.FC<GameBoardProps<AtlasState, AtlasAction>> = ({ view, m
         ))}
       </div>
 
-      {isMyTurn && (
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!input.trim()) return;
-            dispatch({ type: 'SUBMIT', place: input });
-            setInput('');
-          }}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!isMyTurn || !input.trim()) return;
+          dispatch({ type: 'SUBMIT', place: input });
+          setInput('');
+          inputRef.current?.focus();
+        }}
+      >
+        <input
+          ref={inputRef}
+          autoComplete="off"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          disabled={Boolean(view.winnerId)}
+          placeholder={
+            isMyTurn
+              ? `Place starting with ${view.requiredLetter}...`
+              : active
+                ? `Waiting for ${active.nickname}...`
+                : 'Match finished'
+          }
+          className={`flex-1 rounded-xl bg-slate-950 border px-3 py-2.5 text-sm text-white focus:outline-none transition ${
+            isMyTurn ? 'border-cyan-400/80 focus:border-cyan-300' : 'border-slate-800 opacity-75'
+          }`}
+        />
+        <button
+          type="submit"
+          disabled={!isMyTurn || !input.trim()}
+          className="rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-slate-800 disabled:text-slate-500 px-4 text-sm font-black text-slate-950 cursor-pointer disabled:cursor-not-allowed transition"
         >
-          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={`Place starting with ${view.requiredLetter}...`} className="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" />
-          <button type="submit" className="rounded-xl bg-cyan-400 px-4 text-sm font-black text-slate-950 cursor-pointer">Go</button>
-        </form>
-      )}
+          Go
+        </button>
+      </form>
 
       {view.lastPlace && view.lastPlayerId !== myPlayerId && !view.winnerId && (
         <button
