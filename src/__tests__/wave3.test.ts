@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { RoomPlayer } from '../types/protocol';
-import { parseJsonPackSafely } from '../utils/jsonPack';
-import { validateTrumpPack } from '../data/trump-packs/packs';
 import {
   createInitialHandCricketState,
   projectHandCricket,
   reduceHandCricket,
 } from '../games/hand-cricket/logic';
-import { createInitialTrumpState, reduceTrump } from '../games/trump-cards/logic';
 import {
   createInitialElementalState,
   projectElemental,
@@ -49,29 +46,6 @@ describe('Wave 3 Simultaneous Reveal Engine (#21-#24)', () => {
     s = reduceHandCricket(s, { type: 'PICK', value: 6 }, 'p2').state;
     expect(s.innings).toBe(2);
     expect(s.target).toBe(5);
-  });
-
-  it('#22 Trump Cards: validates custom JSON packs and sweeps winning stat', () => {
-    const valid = parseJsonPackSafely(
-      JSON.stringify({
-        name: 'Custom Test',
-        statKeys: ['A', 'B'],
-        cards: [
-          { name: 'C1', stats: { A: 10, B: 20 } },
-          { name: 'C2', stats: { A: 30, B: 10 } },
-          { name: 'C3', stats: { A: 20, B: 15 } },
-          { name: 'C4', stats: { A: 5, B: 40 } },
-        ],
-      }),
-      validateTrumpPack
-    );
-    expect(valid.ok).toBe(true);
-
-    const s = createInitialTrumpState(makePlayers(2));
-    const before = s.players.reduce((sum, p) => sum + p.deck.length, 0);
-    const after = reduceTrump(s, { type: 'CALL_STAT', statKey: s.statKeys[0] }, 'p1');
-    expect(after.error).toBeUndefined();
-    expect(after.state.players.reduce((sum, p) => sum + p.deck.length, 0)).toBe(before);
   });
 
   it('#23 3v3 Elemental Battle: resolves simultaneous moves and hides pending choices', () => {

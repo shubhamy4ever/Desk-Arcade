@@ -16,17 +16,11 @@ import {
   projectMinesweeper,
   reduceMinesweeper,
 } from '../games/minesweeper-battle/logic';
-import {
-  canPlaceWall,
-  createInitialQuoridorState,
-  reduceQuoridor,
-} from '../games/quoridor/logic';
-import { createInitialFloodState, reduceColourFlood } from '../games/colour-flood/logic';
+import { createInitialQuoridorState, canPlaceWall, reduceQuoridor } from '../games/quoridor/logic';
 import { createInitialUltimateTTTState, reduceUltimateTTT } from '../games/ultimate-ttt/logic';
 import { createInitialOnitamaState, reduceOnitama } from '../games/onitama/logic';
 import { createInitialSosState, reduceSos } from '../games/sos/logic';
 import { createInitialConnect4State, reduceConnect4 } from '../games/connect-4/logic';
-import { createInitialMicroTacticsState, reduceMicroTactics } from '../games/micro-tactics/logic';
 
 function makePlayers(n: number): RoomPlayer[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -217,18 +211,6 @@ describe('Wave 1 Grid Engine games (#1-#10)', () => {
     expect(res.error).toBeDefined();
   });
 
-  it('#5 Colour Flood Wars: rejects colors currently held by any player', () => {
-    const s = createInitialFloodState(makePlayers(2), { size: 12 });
-    const blocked = reduceColourFlood(s, { type: 'PICK_COLOR', colorIndex: s.players[1].heldColor }, 'p1');
-    expect(blocked.error).toMatch(/held by a player/i);
-    const freeColor = [0, 1, 2, 3, 4, 5].find(
-      (c) => c !== s.players[0].heldColor && c !== s.players[1].heldColor
-    )!;
-    const ok = reduceColourFlood(s, { type: 'PICK_COLOR', colorIndex: freeColor }, 'p1');
-    expect(ok.error).toBeUndefined();
-    expect(ok.state.players[0].heldColor).toBe(freeColor);
-  });
-
   it('#6 Ultimate TTT: routes opponent to matching sub-board', () => {
     let s = createInitialUltimateTTTState(makePlayers(2));
     s = reduceUltimateTTT(s, { type: 'MARK', board: 4, cell: 2 }, 'p1').state;
@@ -274,16 +256,6 @@ describe('Wave 1 Grid Engine games (#1-#10)', () => {
     s = reduceConnect4(s, { type: 'DROP', col: 0 }, 'p1').state;
     expect(s.winnerId).toBe('p1');
     expect(s.winningLine).toHaveLength(4);
-  });
-
-  it('#10 Micro-Tactics: allows movement, spawning, and end turn', () => {
-    let s = createInitialMicroTacticsState(makePlayers(2));
-    const u0 = s.units[0];
-    s = reduceMicroTactics(s, { type: 'MOVE_OR_ATTACK', unitId: u0.id, toR: 0, toC: 1 }, 'p1').state;
-    s = reduceMicroTactics(s, { type: 'SPAWN' }, 'p1').state;
-    expect(s.units.filter((u) => u.ownerId === 'p1')).toHaveLength(2);
-    s = reduceMicroTactics(s, { type: 'END_TURN' }, 'p1').state;
-    expect(s.players[s.currentTurnIndex].id).toBe('p2');
   });
 });
 

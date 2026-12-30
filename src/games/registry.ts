@@ -1,23 +1,20 @@
 import type { GamePlugin } from './types';
 import { chainReactionPlugin } from './chain-reaction';
 import { bluffPlugin } from './bluff';
-// Wave 1 — Grid Engine (#1–#10)
+// Grid Engine
 import { schoolBingoPlugin } from './school-bingo';
 import { dotsAndBoxesPlugin } from './dots-and-boxes';
 import { minesweeperBattlePlugin } from './minesweeper-battle';
 import { quoridorPlugin } from './quoridor';
-import { colourFloodPlugin } from './colour-flood';
 import { ultimateTTTPlugin } from './ultimate-ttt';
 import { onitamaPlugin } from './onitama';
 import { sosPlugin } from './sos';
 import { connect4Plugin } from './connect-4';
-import { microTacticsPlugin } from './micro-tactics';
-// Wave 2 — Card Table Engine (#11–#20)
-import { bhabhiPlugin } from './bhabhi';
+// Card Table Engine
+import { gopsPlugin } from './gops';
 import { jokerDonkeyPlugin } from './joker-donkey';
 import { leastCountPlugin } from './least-count';
 import { unoHousePlugin } from './uno-house';
-import { sattePeSattaPlugin } from './satte-pe-satta';
 import { callBreakPlugin } from './call-break';
 import { dehlaPakadPlugin } from './dehla-pakad';
 import { courtPiecePlugin } from './court-piece';
@@ -31,36 +28,33 @@ import { coupPlugin } from './coup';
 import { loveLetterPlugin } from './love-letter';
 import { liarsDicePlugin } from './liars-dice';
 import { hideAndSeekPlugin } from './hide-and-seek';
-// Wave 3 — Simultaneous Reveal Engine (#21–#24)
+import { shadowStalkPlugin } from './shadow-stalk';
+// Simultaneous Reveal Engine
 import { handCricketPlugin } from './hand-cricket';
-import { trumpCardsPlugin } from './trump-cards';
 import { elemental3v3Plugin } from './elemental-3v3';
 import { npatPlugin } from './npat';
-// Wave 4 — Board & Dice Engine (#25–#29)
+// Board & Dice Engine
 import { ludoPlugin } from './ludo';
 import { snakesLaddersPlugin } from './snakes-ladders';
-import { businessIndiaPlugin } from './business-india';
 import { chowkaBaraPlugin } from './chowka-bara';
 import { tambolaPlugin } from './tambola';
-// Wave 5 — 2D Physics Engine (#30–#32)
+// 2D Physics Engine
 import { penFightPlugin } from './pen-fight';
 import { carromPlugin } from './carrom';
 import { pocketTanksPlugin } from './pocket-tanks';
-// Wave 6 — Hidden Role & Party Engine (#33–#38)
+// Hidden Role & Party Engine
 import { rajaMantriPlugin } from './raja-mantri';
 import { silentUndercoverPlugin } from './silent-undercover';
 import { hostelMafiaPlugin } from './hostel-mafia';
 import { memeClashPlugin } from './meme-clash';
 import { atlasPlugin } from './atlas';
 import { chorPolicePlugin } from './chor-police';
-// Wave 7 — Word, Drawing & Quick Strategy (#39–#44)
+// Word, Drawing & Strategy
 import { drawAndGuessPlugin } from './draw-and-guess';
 import { wordBombPlugin } from './word-bomb';
 import { wordleRacePlugin } from './wordle-race';
-import { battleshipPlugin } from './battleship';
-import { othelloPlugin } from './othello';
 import { snakeBattlePlugin } from './snake-battle';
-// Wave 8 — Taboo, Dumb Charades & Party Classics (#45–#51)
+// Taboo, Dumb Charades & Party Classics
 import { tabooPlugin } from './taboo';
 import { dumbCharadesPlugin } from './dumb-charades';
 import { justOnePlugin } from './just-one';
@@ -70,29 +64,25 @@ import { twoTruthsLiePlugin } from './two-truths-lie';
 import { antakshariHelperPlugin } from './antakshari-helper';
 
 /**
- * Modular Game Plugin Registry — ALL 61 GAMES REGISTERED!
- * (2 core + 51 Waves 1–8 + Exploding Kittens, Skull & Roses, Jenga, Taco Cat, Coup, Love Letter, Liar's Dice, Neon Hide & Seek)
+ * Modular Game Plugin Registry — ALL 55 CURATED GAMES REGISTERED!
  */
 export const GAME_PLUGINS: GamePlugin[] = [
   chainReactionPlugin,
   bluffPlugin,
-  // Wave 1 — Grid Engine (#1–#10)
+  // Grid
   schoolBingoPlugin,
   dotsAndBoxesPlugin,
   minesweeperBattlePlugin,
   quoridorPlugin,
-  colourFloodPlugin,
   ultimateTTTPlugin,
   onitamaPlugin,
   sosPlugin,
   connect4Plugin,
-  microTacticsPlugin,
-  // Wave 2 — Card Table Engine (#11–#20)
-  bhabhiPlugin,
+  // Cards
+  gopsPlugin,
   jokerDonkeyPlugin,
   leastCountPlugin,
   unoHousePlugin,
-  sattePeSattaPlugin,
   callBreakPlugin,
   dehlaPakadPlugin,
   courtPiecePlugin,
@@ -106,36 +96,33 @@ export const GAME_PLUGINS: GamePlugin[] = [
   loveLetterPlugin,
   liarsDicePlugin,
   hideAndSeekPlugin,
-  // Wave 3 — Simultaneous Reveal Engine (#21–#24)
+  shadowStalkPlugin,
+  // Simultaneous
   handCricketPlugin,
-  trumpCardsPlugin,
   elemental3v3Plugin,
   npatPlugin,
-  // Wave 4 — Board & Dice Engine (#25–#29)
+  // Board & Dice
   ludoPlugin,
   snakesLaddersPlugin,
-  businessIndiaPlugin,
   chowkaBaraPlugin,
   tambolaPlugin,
-  // Wave 5 — 2D Physics Engine (#30–#32)
+  // Physics
   penFightPlugin,
   carromPlugin,
   pocketTanksPlugin,
-  // Wave 6 — Hidden Role & Party Engine (#33–#38)
+  // Hidden Role & Party
   rajaMantriPlugin,
   silentUndercoverPlugin,
   hostelMafiaPlugin,
   memeClashPlugin,
   atlasPlugin,
   chorPolicePlugin,
-  // Wave 7 — Word, Drawing & Quick Strategy (#39–#44)
+  // Word, Drawing & Arcade
   drawAndGuessPlugin,
   wordBombPlugin,
   wordleRacePlugin,
-  battleshipPlugin,
-  othelloPlugin,
   snakeBattlePlugin,
-  // Wave 8 — Taboo, Dumb Charades & Party Classics (#45–#51)
+  // Party Classics
   tabooPlugin,
   dumbCharadesPlugin,
   justOnePlugin,

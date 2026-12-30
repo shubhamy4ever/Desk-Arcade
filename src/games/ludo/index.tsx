@@ -2,13 +2,58 @@ import React from 'react';
 import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
   DEFAULT_LUDO_CONFIG,
+  LUDO_SAFE_INDICES,
   createInitialLudoState,
+  getGlobalPos,
   getMovableTokens,
   reduceLudo,
   type LudoAction,
   type LudoConfig,
   type LudoState,
 } from './logic';
+
+const DIE_FACE: Record<number, string> = { 1: '⚀', 2: '⚁', 3: '⚂', 4: '⚃', 5: '⚄', 6: '⚅' };
+
+// Exact classic 15x15 Ludo outer 52-square track (row, col), clockwise starting at Seat 0 (Red-top-left) entry (6,1)
+const OUTER_TRACK: Array<[number, number]> = [
+  [6, 1], [6, 2], [6, 3], [6, 4], [6, 5],
+  [5, 6], [4, 6], [3, 6], [2, 6], [1, 6], [0, 6],
+  [0, 7],
+  [0, 8], [1, 8], [2, 8], [3, 8], [4, 8], [5, 8],
+  [6, 9], [6, 10], [6, 11], [6, 12], [6, 13], [6, 14],
+  [7, 14],
+  [8, 14], [8, 13], [8, 12], [8, 11], [8, 10], [8, 9],
+  [9, 8], [10, 8], [11, 8], [12, 8], [13, 8], [14, 8],
+  [14, 7],
+  [14, 6], [13, 6], [12, 6], [11, 6], [10, 6], [9, 6],
+  [8, 5], [8, 4], [8, 3], [8, 2], [8, 1], [8, 0],
+  [7, 0],
+  [6, 0],
+];
+
+const HOME_LANES: Array<Array<[number, number]>> = [
+  [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6]], // seat 0
+  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7]], // seat 1
+  [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9], [7, 8]], // seat 2
+  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [8, 7]], // seat 3
+];
+
+const BASE_SLOTS: Array<Array<[number, number]>> = [
+  [[1.8, 1.8], [1.8, 3.6], [3.6, 1.8], [3.6, 3.6]],
+  [[1.8, 10.8], [1.8, 12.6], [3.6, 10.8], [3.6, 12.6]],
+  [[10.8, 10.8], [10.8, 12.6], [12.6, 10.8], [12.6, 12.6]],
+  [[10.8, 1.8], [10.8, 3.6], [12.6, 1.8], [12.6, 3.6]],
+];
+
+const YARD_COLORS = ['#F43F5E', '#22D3EE', '#A3E635', '#FBBF24'];
+
+function tokenGridCoord(seat: number, tokenIdx: number, prog: number): [number, number] {
+  if (prog < 0) return BASE_SLOTS[seat]?.[tokenIdx] ?? [2, 2];
+  if (prog >= 57) return [7 + (seat === 0 ? 0 : seat === 1 ? -0.4 : seat === 2 ? 0 : 0.4), 7 + (seat === 0 ? -0.4 : seat === 2 ? 0.4 : 0)];
+  if (prog >= 51) return HOME_LANES[seat]?.[prog - 51] ?? [7, 7];
+  const g = getGlobalPos(seat, prog);
+  return g !== null ? OUTER_TRACK[g] : [7, 7];
+}
 
 const LudoSettings: React.FC<GameSettingsProps<LudoConfig>> = ({ config, onChange, disabled }) => (
   <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/50 px-3 py-2 text-xs cursor-pointer">
@@ -30,77 +75,180 @@ const LudoBoard: React.FC<GameBoardProps<LudoState, LudoAction>> = ({
 }) => {
   const active = view.players[view.currentTurnIndex];
   const isMyTurn = active?.id === myPlayerId && view.phase !== 'finished';
-  const movable = isMyTurn && view.phase === 'move' && view.dice ? new Set(getMovableTokens(active, view.dice)) : new Set<number>();
+  const movable = isMyTurn && view.phase === 'move' && view.dice
+    ? new Set(getMovableTokens(active, view.dice))
+    : new Set<number>();
+
+  const cell = 24;
+  const boardPx = 15 * cell;
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-3 w-full max-w-md mx-auto px-3 pb-4">
-      <div className="glass-panel rounded-2xl p-3 w-full text-center space-y-1">
-        <div className="text-xs font-bold" style={{ color: active?.color || '#22D3EE' }}>
-          {view.lastBanner}
+    <div className="flex flex-1 flex-col items-center gap-2.5 w-full max-w-md mx-auto px-2 pb-4 overflow-y-auto">
+      {/* Status + Big Dice */}
+      <div className="glass-panel rounded-2xl px-3.5 py-2.5 w-full flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-black truncate" style={{ color: active?.color || '#22D3EE' }}>
+            {isMyTurn ? (view.phase === 'roll' ? 'YOUR TURN — Roll!' : 'TAP A GLOWING TOKEN!') : `${active?.emoji ?? ''} ${active?.nickname ?? ''}'s turn`}
+          </div>
+          <div className="text-[11px] text-slate-300 truncate">{view.lastBanner}</div>
         </div>
-        {view.dice !== null && (
-          <div className="text-3xl font-black text-white">🎲 {view.dice}</div>
-        )}
+        <div
+          key={`ludo_die_${view.seq}_${view.dice ?? 'none'}`}
+          className="h-12 w-12 rounded-2xl bg-slate-900 border-2 border-cyan-400/60 flex items-center justify-center text-3xl shrink-0 animate-pop-in"
+        >
+          {view.dice ? DIE_FACE[view.dice] : '🎲'}
+        </div>
       </div>
 
-      {/* Player Track Lanes */}
-      <div className="w-full space-y-2">
-        {view.players.map((p) => {
-          const isMe = p.id === myPlayerId;
-          return (
-            <div
-              key={p.id}
-              className={`glass-panel rounded-2xl p-3 space-y-2 border ${
-                p.id === active?.id ? 'border-white/40' : 'border-slate-800'
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold" style={{ color: p.color }}>
-                  {p.emoji} {p.nickname}
-                </span>
-                <span className="font-mono text-slate-400">
-                  Home: {p.tokens.filter((t) => t === 57).length}/{view.config.quickMode ? 2 : 4}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 gap-2">
-                {p.tokens.map((prog, ti) => {
-                  const canMove = isMe && movable.has(ti);
-                  return (
-                    <button
-                      key={ti}
-                      type="button"
-                      disabled={!canMove}
-                      onClick={() => dispatch({ type: 'MOVE_TOKEN', tokenIndex: ti })}
-                      className={`rounded-xl border py-2 text-center transition ${
-                        prog === 57
-                          ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
-                          : canMove
-                            ? 'border-cyan-400 bg-cyan-500/25 text-white ring-2 ring-cyan-400/40 cursor-pointer animate-pulse'
-                            : 'border-slate-800 bg-slate-900/70 text-slate-300'
-                      }`}
-                    >
-                      <div className="text-[10px] font-bold">T{ti + 1}</div>
-                      <div className="text-xs font-mono font-black">
-                        {prog === -1 ? 'Base' : prog === 57 ? 'HOME' : `${prog}/57`}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+      {/* Real Classic 15×15 Cross SVG Ludo Board */}
+      <div className="glass-panel rounded-3xl p-1.5 w-full flex justify-center">
+        <svg viewBox={`0 0 ${boardPx} ${boardPx}`} className="w-full max-w-[360px] rounded-2xl bg-[#111827] select-none">
+          {/* 4 Home Yards */}
+          {[
+            { x: 0, y: 0, seat: 0 },
+            { x: 9 * cell, y: 0, seat: 1 },
+            { x: 9 * cell, y: 9 * cell, seat: 2 },
+            { x: 0, y: 9 * cell, seat: 3 },
+          ].map(({ x, y, seat }) => {
+            const p = view.players[seat];
+            const col = p?.color || YARD_COLORS[seat];
+            return (
+              <g key={seat}>
+                <rect x={x + 2} y={y + 2} width={6 * cell - 4} height={6 * cell - 4} rx={12} fill={`${col}28`} stroke={col} strokeWidth={2} />
+                <rect x={x + cell} y={y + cell} width={4 * cell} height={4 * cell} rx={10} fill="#0F172A" stroke={`${col}88`} strokeWidth={1.5} />
+              </g>
+            );
+          })}
+
+          {/* Outer 52 track squares */}
+          {OUTER_TRACK.map(([r, c], idx) => {
+            const isSafe = LUDO_SAFE_INDICES.has(idx);
+            const entrySeat = idx % 13 === 0 ? Math.floor(idx / 13) : -1;
+            const entryColor = entrySeat >= 0 ? view.players[entrySeat]?.color || YARD_COLORS[entrySeat] : null;
+            return (
+              <g key={idx}>
+                <rect
+                  x={c * cell + 1}
+                  y={r * cell + 1}
+                  width={cell - 2}
+                  height={cell - 2}
+                  rx={4}
+                  fill={entryColor ? `${entryColor}55` : isSafe ? 'rgba(251,191,36,0.16)' : '#1E293B'}
+                  stroke={entryColor || (isSafe ? '#FBBF24' : '#334155')}
+                  strokeWidth={entryColor || isSafe ? 1.2 : 0.7}
+                />
+                {isSafe && (
+                  <text x={c * cell + cell / 2} y={r * cell + cell / 2 + 3.5} textAnchor="middle" fontSize="10" fill="#FCD34D" opacity={0.85}>
+                    ★
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* 4 Colored Home Lanes */}
+          {HOME_LANES.map((lane, seat) => {
+            const col = view.players[seat]?.color || YARD_COLORS[seat];
+            return lane.map(([r, c], i) => (
+              <rect
+                key={`hl_${seat}_${i}`}
+                x={c * cell + 1}
+                y={r * cell + 1}
+                width={cell - 2}
+                height={cell - 2}
+                rx={4}
+                fill={`${col}44`}
+                stroke={col}
+                strokeWidth={0.9}
+              />
+            ));
+          })}
+
+          {/* Center Home Triangles */}
+          <g transform={`translate(${6 * cell}, ${6 * cell})`}>
+            <polygon points={`0,0 ${1.5 * cell},${1.5 * cell} 0,${3 * cell}`} fill={`${view.players[0]?.color || YARD_COLORS[0]}99`} />
+            <polygon points={`0,0 ${3 * cell},0 ${1.5 * cell},${1.5 * cell}`} fill={`${view.players[1]?.color || YARD_COLORS[1]}99`} />
+            <polygon points={`${3 * cell},0 ${3 * cell},${3 * cell} ${1.5 * cell},${1.5 * cell}`} fill={`${view.players[2]?.color || YARD_COLORS[2]}99`} />
+            <polygon points={`0,${3 * cell} ${1.5 * cell},${1.5 * cell} ${3 * cell},${3 * cell}`} fill={`${view.players[3]?.color || YARD_COLORS[3]}99`} />
+            <text x={1.5 * cell} y={1.5 * cell + 5} textAnchor="middle" fontSize="14">🏆</text>
+          </g>
+
+          {/* All Player Tokens */}
+          {view.players.map((p) =>
+            p.tokens.map((prog, ti) => {
+              const [r, c] = tokenGridCoord(p.seat, ti, prog);
+              const offset = ((ti % 2) - 0.5) * (prog >= 0 && prog < 57 ? 4 : 0);
+              const cx = c * cell + cell / 2 + offset;
+              const cy = r * cell + cell / 2 + (ti >= 2 && prog >= 0 && prog < 57 ? 3 : 0);
+              const canTap = p.id === myPlayerId && movable.has(ti);
+              return (
+                <g
+                  key={`${p.id}_${ti}`}
+                  onClick={() => canTap && dispatch({ type: 'MOVE_TOKEN', tokenIndex: ti })}
+                  style={{ cursor: canTap ? 'pointer' : 'default' }}
+                >
+                  {canTap && (
+                    <circle cx={cx} cy={cy} r={12.5} fill="none" stroke="#FFFFFF" strokeWidth={2} className="animate-ping" opacity={0.75} />
+                  )}
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={canTap ? 10 : 8.5}
+                    fill={p.color}
+                    stroke={canTap ? '#FFFFFF' : '#0F172A'}
+                    strokeWidth={canTap ? 2.5 : 1.8}
+                  />
+                  <text x={cx} y={cy + 3.2} textAnchor="middle" fontSize="8" fontWeight="900" fill="#0F172A">
+                    {ti + 1}
+                  </text>
+                </g>
+              );
+            })
+          )}
+        </svg>
       </div>
 
+      {/* Roll Button / Quick Token Tap Row */}
       {isMyTurn && view.phase === 'roll' && (
         <button
           type="button"
           onClick={() => dispatch({ type: 'ROLL' })}
-          className="w-full rounded-2xl bg-cyan-400 hover:bg-cyan-300 py-3.5 text-base font-black text-slate-950 cursor-pointer shadow-lg"
+          className="w-full rounded-2xl bg-cyan-400 hover:bg-cyan-300 py-3.5 text-base font-black text-slate-950 cursor-pointer shadow-lg active:scale-[0.98] transition"
         >
           🎲 Roll Die
         </button>
       )}
+      {isMyTurn && view.phase === 'move' && (
+        <div className="flex gap-1.5 w-full">
+          {active.tokens.map((prog, ti) => {
+            const canMove = movable.has(ti);
+            return (
+              <button
+                key={ti}
+                type="button"
+                disabled={!canMove}
+                onClick={() => dispatch({ type: 'MOVE_TOKEN', tokenIndex: ti })}
+                className={`flex-1 rounded-xl border py-2 text-xs font-black transition ${
+                  canMove
+                    ? 'border-cyan-400 bg-cyan-500/25 text-white cursor-pointer'
+                    : 'border-slate-800 bg-slate-900/50 text-slate-600 opacity-50'
+                }`}
+              >
+                T{ti + 1} {prog === -1 ? '(Out)' : prog === 57 ? '✓' : prog}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Player Home Tally */}
+      <div className="flex flex-wrap justify-center gap-1.5">
+        {view.players.map((p) => (
+          <div key={p.id} className="rounded-full border border-slate-800 bg-slate-900/70 px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: p.color }}>
+            {p.emoji} {p.nickname}: {p.tokens.filter((t) => t === 57).length}/{view.config.quickMode ? 2 : 4} 🏁
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
@@ -108,12 +256,13 @@ const LudoBoard: React.FC<GameBoardProps<LudoState, LudoAction>> = ({
 export const ludoPlugin: GamePlugin<LudoState, LudoState, LudoAction, LudoConfig> = {
   id: 'ludo',
   name: 'Ludo',
-  tagline: 'Classic 4-token race with safe stars & Quick Mode for fast desk rounds',
+  tagline: 'Classic 15×15 cross board with safe stars & Quick Mode',
   category: 'board',
   playStyle: 'silent',
   rulesSummary: [
     'Roll 6 to unlock a token from Base (+extra roll; 3 sixes forfeit turn).',
-    'Landing on an enemy outside safe stars sends them back to Base (+extra roll).',
+    'Tap a glowing token on the board or button strip to move.',
+    'Landing on an enemy outside ★ safe stars sends them back to Base (+extra roll).',
     'Quick Mode: 1 token starts unlocked, first to bring 2 tokens HOME wins.',
   ],
   minPlayers: 2,

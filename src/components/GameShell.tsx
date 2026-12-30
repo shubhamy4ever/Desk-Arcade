@@ -5,9 +5,11 @@ import {
   HelpCircle,
   LogOut,
   MessageSquare,
+  RotateCcw,
   ScrollText,
   SkipForward,
   Timer,
+  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,6 +25,7 @@ interface GameShellProps {
   myPlayerId: string;
   isHost: boolean;
   isPassAndPlay?: boolean;
+  isMatchOver?: boolean;
   soundEnabled: boolean;
   onToggleSound: () => void;
   reactions: ReactionEvent[];
@@ -31,6 +34,9 @@ interface GameShellProps {
   onSendChat: (text: string, isPing?: boolean) => void;
   onForceSkip: () => void;
   onToggleBossKey: () => void;
+  onShowResults?: () => void;
+  onPlayAgain?: () => void;
+  onNextTournamentGame?: () => void;
   onBackToLobby: () => void;
   onLeave: () => void;
 }
@@ -40,6 +46,7 @@ export const GameShell: React.FC<GameShellProps> = ({
   myPlayerId,
   isHost,
   isPassAndPlay,
+  isMatchOver,
   soundEnabled,
   onToggleSound,
   reactions,
@@ -48,6 +55,9 @@ export const GameShell: React.FC<GameShellProps> = ({
   onSendChat,
   onForceSkip,
   onToggleBossKey,
+  onShowResults,
+  onPlayAgain,
+  onNextTournamentGame,
   onBackToLobby,
   onLeave,
 }) => {
@@ -72,10 +82,14 @@ export const GameShell: React.FC<GameShellProps> = ({
     : undefined;
   const needsHandoff = Boolean(
     isPassAndPlay &&
+      !isMatchOver &&
       turnOwner &&
       !turnOwner.isBot &&
       handoffRevealedFor !== turnOwner.playerId
   );
+  const winnerPlayer = isMatchOver && active?.winnerId
+    ? room.players.find((p) => p.playerId === active.winnerId)
+    : undefined;
 
   useEffect(() => {
     if (isPassAndPlay && turnOwner && turnOwner.isBot) {
@@ -133,6 +147,11 @@ export const GameShell: React.FC<GameShellProps> = ({
           <span className="text-xs sm:text-sm font-black text-white truncate max-w-[96px] sm:max-w-none">
             {plugin?.name ?? 'Game'}
           </span>
+          {room.tournament?.active && (
+            <span className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-amber-200 shrink-0">
+              🏆{room.tournament.currentIndex + 1}/{room.tournament.totalGames}
+            </span>
+          )}
           {remainingSec !== null && (
             <span
               className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-mono font-bold border ${
@@ -270,8 +289,8 @@ export const GameShell: React.FC<GameShellProps> = ({
         </div>
       )}
 
-      {/* Active Game Board (with Pass & Play Privacy Curtain) */}
-      <main className="flex-1 flex flex-col pt-3">
+      {/* Active Game Board (with Pass & Play Privacy Curtain & Final-Move Preview!) */}
+      <main className={`flex-1 flex flex-col pt-3 ${isMatchOver ? 'pb-28' : ''}`}>
         {needsHandoff && turnOwner ? (
           <div key={`handoff_${turnOwner.playerId}`} className="flex-1 flex flex-col items-center justify-center px-6 text-center gap-4 animate-pop-in">
             <div
@@ -308,7 +327,7 @@ export const GameShell: React.FC<GameShellProps> = ({
             view={active.view}
             myPlayerId={myPlayerId}
             isHost={isHost}
-            dispatch={isSpectator ? () => {} : onDispatchAction}
+            dispatch={isSpectator || isMatchOver ? () => {} : onDispatchAction}
             events={active.events}
           />
         ) : (
@@ -317,6 +336,79 @@ export const GameShell: React.FC<GameShellProps> = ({
           </div>
         )}
       </main>
+
+      {/* Non-Blocking Final Move / Match Over Bar (lets everyone see HOW the match ended!) */}
+      {isMatchOver && (
+        <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-3 pt-1 pointer-events-none safe-area-pad animate-sheet-up">
+          <div
+            className="pointer-events-auto max-w-lg mx-auto rounded-3xl border-2 bg-[#0F141D] p-3 shadow-2xl flex flex-col gap-2.5"
+            style={{
+              borderColor: `${winnerPlayer?.color || '#22D3EE'}aa`,
+              boxShadow: `0 0 36px ${winnerPlayer?.color || '#22D3EE'}33`,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-2xl shrink-0">{winnerPlayer?.emoji || '🏆'}</span>
+                <div className="min-w-0">
+                  <div className="text-sm font-black text-white truncate">
+                    {active?.winnerId === myPlayerId
+                      ? 'You Won! Inspect final board'
+                      : winnerPlayer
+                        ? `${winnerPlayer.nickname} Wins!`
+                        : 'Match Over'}
+                  </div>
+                  <div className="text-[11px] text-slate-300 truncate">
+                    {latestEntry ? latestEntry.text : 'Final board frozen — check the last move above.'}
+                  </div>
+                </div>
+              </div>
+              <Trophy className="h-4 w-4 text-amber-400 shrink-0" />
+            </div>
+
+            <div className="flex gap-2">
+              {onShowResults && (
+                <button
+                  type="button"
+                  onClick={onShowResults}
+                  className="flex-1 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2 text-xs font-black text-white transition cursor-pointer"
+                >
+                  See Results
+                </button>
+              )}
+              {isHost && room.tournament?.active && !room.tournament.championId && onNextTournamentGame ? (
+                <button
+                  type="button"
+                  onClick={onNextTournamentGame}
+                  className="flex-1 rounded-xl bg-amber-400 hover:bg-amber-300 py-2 text-xs font-black text-slate-950 transition cursor-pointer"
+                >
+                  Next Game ({room.tournament.currentIndex + 2}/{room.tournament.totalGames}) →
+                </button>
+              ) : (
+                isHost && onPlayAgain && (
+                  <button
+                    type="button"
+                    onClick={onPlayAgain}
+                    className="flex-1 flex items-center justify-center gap-1 rounded-xl bg-cyan-400 hover:bg-cyan-300 py-2 text-xs font-black text-slate-950 transition cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Play Again
+                  </button>
+                )
+              )}
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={onBackToLobby}
+                  className="rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 transition cursor-pointer"
+                >
+                  Lobby
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <GameLogDrawer open={logOpen} entries={logEntries} onClose={() => setLogOpen(false)} />
       <ChatDrawer

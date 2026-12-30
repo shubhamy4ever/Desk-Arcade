@@ -9,6 +9,7 @@ import type {
   RoomPhase,
   RoomPlayer,
   RoomPublicView,
+  TournamentState,
   TurnTimerOption,
 } from '../types/protocol';
 import type { GamePlugin } from '../games/types';
@@ -29,6 +30,7 @@ export interface HostRoomState {
   gameConfigs: Record<string, unknown>;
   turnTimerSeconds: TurnTimerOption;
   botDifficulty: BotDifficulty;
+  tournament: TournamentState | null;
   players: RoomPlayer[];
   spectators: RoomPlayer[];
   leaderboard: Record<string, LeaderboardEntry>;
@@ -66,7 +68,10 @@ export type HostEngineAction =
   | { type: 'TIMER_EXPIRED' }
   | { type: 'SEND_CHAT'; playerId: string; text: string; isPing?: boolean }
   | { type: 'PLAY_AGAIN'; requesterPlayerId: string }
-  | { type: 'BACK_TO_LOBBY'; requesterPlayerId: string };
+  | { type: 'BACK_TO_LOBBY'; requesterPlayerId: string }
+  | { type: 'START_TOURNAMENT'; requesterPlayerId: string; gameIds: string[] }
+  | { type: 'NEXT_TOURNAMENT_GAME'; requesterPlayerId: string }
+  | { type: 'END_TOURNAMENT'; requesterPlayerId: string };
 
 export interface HostEngineResult {
   state: HostRoomState;
@@ -118,6 +123,7 @@ export function createHostRoom(
     gameConfigs,
     turnTimerSeconds: 0,
     botDifficulty: 'normal',
+    tournament: null,
     players: [hostPlayer],
     spectators: [],
     leaderboard: {},
@@ -714,10 +720,25 @@ export function hostReduce(
           ? computeDeadline(state.turnTimerSeconds, nextTurnOwnerId, winnerId, now)
           : state.activeGame.turnDeadline;
 
+      const nextTournament =
+        winnerId && state.tournament?.active
+          ? (() => {
+              const t = state.tournament!;
+              const scores = { ...t.scores, [winnerId]: (t.scores[winnerId] ?? 0) + 1 };
+              const history = [...t.history, { gameId: state.activeGame!.gameId, winnerId }];
+              const done = history.length >= t.queue.length;
+              const championId = done
+                ? Object.entries(scores).sort((a, b) => b[1] - a[1])[0]?.[0] ?? winnerId
+                : null;
+              return { ...t, scores, history, championId };
+            })()
+          : state.tournament;
+
       return {
         state: {
           ...state,
           phase: winnerId ? 'victory' : 'playing',
+          tournament: nextTournament,
           leaderboard: winnerId
             ? recordMatchResult(state.leaderboard, state.players, winnerId)
             : state.leaderboard,
@@ -934,6 +955,77 @@ export function hostReduce(
       };
     }
 
+    case 'START_TOURNAMENT': {
+      if (action.requesterPlayerId !== state.hostPlayerId) {
+        return { state, error: 'Only the host can start a tournament.' };
+      }
+      const validIds = action.gameIds.filter((id) => pluginMap.has(id));
+      if (validIds.length < 2) {
+        return { state, error: 'Pick at least 2 games for a Tournament!' };
+      }
+      const firstId = validIds[0];
+      const tournament: TournamentState = {
+        active: true,
+        totalGames: validIds.length,
+        queue: validIds,
+        currentIndex: 0,
+        scores: Object.fromEntries(state.players.map((p) => [p.playerId, 0])),
+        history: [],
+        championId: null,
+      };
+      const withT: HostRoomState = {
+        ...state,
+        selectedGameId: firstId,
+        tournament,
+      };
+      return hostReduce(
+        withT,
+        { type: 'START_GAME', requesterPlayerId: action.requesterPlayerId },
+        pluginMap,
+        now
+      );
+    }
+
+    case 'NEXT_TOURNAMENT_GAME': {
+      if (action.requesterPlayerId !== state.hostPlayerId) {
+        return { state, error: 'Only the host can advance the tournament.' };
+      }
+      const t = state.tournament;
+      if (!t || !t.active || t.championId) {
+        return { state, error: 'No next tournament game.' };
+      }
+      const nextIndex = t.currentIndex + 1;
+      if (nextIndex >= t.queue.length) {
+        return { state, error: 'Tournament already completed!' };
+      }
+      const nextGameId = t.queue[nextIndex];
+      const withNext: HostRoomState = {
+        ...state,
+        selectedGameId: nextGameId,
+        tournament: { ...t, currentIndex: nextIndex },
+      };
+      return hostReduce(
+        withNext,
+        { type: 'START_GAME', requesterPlayerId: action.requesterPlayerId },
+        pluginMap,
+        now
+      );
+    }
+
+    case 'END_TOURNAMENT': {
+      if (action.requesterPlayerId !== state.hostPlayerId) {
+        return { state, error: 'Only the host can end the tournament.' };
+      }
+      return {
+        state: {
+          ...state,
+          tournament: null,
+          phase: 'lobby',
+          activeGame: null,
+        },
+      };
+    }
+
     default:
       return { state };
   }
@@ -975,6 +1067,7 @@ export function projectStateForPlayer(
     gameConfig: state.gameConfigs[state.selectedGameId],
     turnTimerSeconds: state.turnTimerSeconds,
     botDifficulty: state.botDifficulty,
+    tournament: state.tournament,
     players: state.players,
     spectators: state.spectators,
     leaderboard,

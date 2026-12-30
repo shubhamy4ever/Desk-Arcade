@@ -8,18 +8,24 @@ export const PLAYER_COLORS = [
 ] as const;
 
 export const AVATAR_EMOJIS = [
-  '⚡',
+  '😎',
+  '😁',
+  '🤓',
+  '🤠',
+  '🥳',
+  '😈',
+  '🥷',
+  '🧙',
+  '🤖',
   '🦊',
   '🐼',
-  '🚀',
-  '🎲',
-  '👾',
-  '🔥',
+  '🦁',
+  '🐯',
   '🐱',
   '🐸',
-  '🦁',
-  '🎯',
-  '🛸',
+  '🐵',
+  '🦄',
+  '😇',
 ] as const;
 
 export function pickDistinctColor(usedColors: Iterable<string>, seedIndex = 0): string {

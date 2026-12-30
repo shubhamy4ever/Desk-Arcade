@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { BossKeyOverlay } from './components/BossKeyOverlay';
 import { GameShell } from './components/GameShell';
 import { HomeScreen } from './components/HomeScreen';
@@ -9,6 +9,17 @@ import { useDeskArcade } from './network/useDeskArcade';
 
 export const App: React.FC = () => {
   const arcade = useDeskArcade();
+  const [showVictoryModal, setShowVictoryModal] = useState(false);
+
+  const phase = arcade.roomView?.phase;
+  useEffect(() => {
+    // Whenever a match ends, ALWAYS keep the final board visible first so players see the last move!
+    if (phase !== 'victory') {
+      setShowVictoryModal(false);
+    } else {
+      setShowVictoryModal(false);
+    }
+  }, [phase, arcade.roomView?.activeGame?.startedAt]);
 
   const renderContent = () => {
     if (!arcade.roomView || arcade.role === 'none') {
@@ -51,6 +62,8 @@ export const App: React.FC = () => {
           onSetBotDifficulty={arcade.setBotDifficulty}
           onAddBot={arcade.addBot}
           onFillBots={arcade.fillWithBots}
+          onFillBotsAndStart={arcade.fillBotsAndStart}
+          onStartTournament={arcade.startTournament}
           onRemoveBot={arcade.removeBot}
           onAddLocalPlayer={arcade.addLocalPlayer}
           onRemoveLocalPlayer={arcade.removeLocalPlayer}
@@ -61,13 +74,14 @@ export const App: React.FC = () => {
       );
     }
 
-    if (arcade.roomView.phase === 'playing') {
+    if (arcade.roomView.phase === 'playing' || (arcade.roomView.phase === 'victory' && !showVictoryModal)) {
       return (
         <GameShell
           room={arcade.roomView}
           myPlayerId={arcade.myPlayerId}
           isHost={arcade.isHost}
           isPassAndPlay={arcade.isPassAndPlay}
+          isMatchOver={arcade.roomView.phase === 'victory'}
           soundEnabled={arcade.prefs.soundEnabled}
           onToggleSound={() =>
             arcade.updatePrefs({ soundEnabled: !arcade.prefs.soundEnabled })
@@ -78,6 +92,9 @@ export const App: React.FC = () => {
           onSendChat={arcade.sendChat}
           onForceSkip={arcade.forceSkipTurn}
           onToggleBossKey={() => arcade.setBossKeyActive((v) => !v)}
+          onShowResults={() => setShowVictoryModal(true)}
+          onPlayAgain={arcade.playAgain}
+          onNextTournamentGame={arcade.nextTournamentGame}
           onBackToLobby={arcade.backToLobby}
           onLeave={arcade.leaveRoom}
         />
@@ -90,16 +107,20 @@ export const App: React.FC = () => {
         myPlayerId={arcade.myPlayerId}
         isHost={arcade.isHost}
         reactions={arcade.reactions}
+        onViewBoard={() => setShowVictoryModal(false)}
         onPlayAgain={arcade.playAgain}
+        onNextTournamentGame={arcade.nextTournamentGame}
+        onEndTournament={arcade.endTournament}
         onBackToLobby={arcade.backToLobby}
         onSendReaction={arcade.sendReaction}
       />
     );
   };
 
+  // Keep sceneKey identical between 'playing' and 'victory' board preview so final animations NEVER cut off!
   const sceneKey = !arcade.roomView || arcade.role === 'none'
     ? 'home'
-    : arcade.roomView.phase === 'playing'
+    : arcade.roomView.phase === 'playing' || (arcade.roomView.phase === 'victory' && !showVictoryModal)
       ? `playing_${arcade.roomView.activeGame?.gameId ?? 'none'}`
       : arcade.roomView.phase;
 

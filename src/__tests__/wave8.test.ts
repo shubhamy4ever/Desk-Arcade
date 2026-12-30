@@ -22,11 +22,11 @@ function makePlayers(n: number): RoomPlayer[] {
   }));
 }
 
-describe('Master Registry Sanity (61 Total Games, 9 Cuts Respected)', () => {
-  it('registers exactly 61 unique games and omits all 9 cut titles', () => {
+describe('Master Registry Sanity (55 Curated Games, All Cuts Respected)', () => {
+  it('registers exactly 55 unique games and omits all cut titles', () => {
     const ids = GAME_PLUGINS.map((g) => g.id);
-    expect(ids).toHaveLength(61);
-    expect(new Set(ids).size).toBe(61);
+    expect(ids).toHaveLength(55);
+    expect(new Set(ids).size).toBe(55);
 
     const forbidden = [
       'codenames', 'hangman', 'indian-rummy', 'twenty-nine',

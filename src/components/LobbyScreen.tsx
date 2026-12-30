@@ -13,6 +13,7 @@ import {
   Star,
   Sun,
   Timer,
+  Trophy,
   UserPlus,
   UserX,
   Users,
@@ -48,6 +49,8 @@ interface LobbyScreenProps {
   onSetBotDifficulty: (difficulty: BotDifficulty) => void;
   onAddBot: () => void;
   onFillBots: () => void;
+  onFillBotsAndStart: () => void;
+  onStartTournament: (gameIds: string[]) => void;
   onRemoveBot: (botId: string) => void;
   onAddLocalPlayer: () => void;
   onRemoveLocalPlayer: (id: string) => void;
@@ -92,6 +95,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onSetBotDifficulty,
   onAddBot,
   onFillBots,
+  onFillBotsAndStart,
+  onStartTournament,
   onRemoveBot,
   onAddLocalPlayer,
   onRemoveLocalPlayer,
@@ -106,6 +111,29 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [favOnlyFilter, setFavOnlyFilter] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [tournamentOpen, setTournamentOpen] = useState(false);
+  const [tournamentSize, setTournamentSize] = useState<3 | 5 | 8>(8);
+  const [tournamentQueue, setTournamentQueue] = useState<string[]>([]);
+
+  const toggleInTournament = (gameId: string) => {
+    setTournamentQueue((prev) => {
+      if (prev.includes(gameId)) return prev.filter((id) => id !== gameId);
+      if (prev.length >= tournamentSize) return prev;
+      return [...prev, gameId];
+    });
+  };
+
+  const autoFillTournament = () => {
+    const pool = GAME_PLUGINS.filter(
+      (p) =>
+        p.minPlayers <= room.players.length &&
+        p.maxPlayers >= room.players.length &&
+        Boolean(p.getBotMove || p.getAutoMove || !isSolo)
+    );
+    const source = pool.length >= 2 ? pool : GAME_PLUGINS;
+    const shuffled = [...source].sort(() => Math.random() - 0.5).map((p) => p.id);
+    setTournamentQueue(shuffled.slice(0, tournamentSize));
+  };
 
   useEffect(() => {
     if (serverInfo?.primaryIp) {
@@ -506,7 +534,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search 61 games (e.g. hide, coup, bingo, bluff, jenga)..."
+            placeholder="Search 55 games (e.g. shadow, hide, gops, coup, bingo, ludo)..."
             className="w-full rounded-xl bg-slate-950/70 border border-slate-800 focus:border-cyan-400/70 focus:outline-none pl-9 pr-8 py-2 text-xs text-white placeholder:text-slate-600"
           />
           {searchQuery && (
@@ -647,6 +675,24 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {tournamentOpen && isHost && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleInTournament(plugin.id);
+                        }}
+                        className={`rounded-lg px-1.5 py-0.5 text-[10px] font-black border transition cursor-pointer ${
+                          tournamentQueue.includes(plugin.id)
+                            ? 'border-amber-400 bg-amber-400 text-slate-950'
+                            : 'border-slate-700 bg-slate-900 text-amber-300 hover:border-amber-400'
+                        }`}
+                      >
+                        {tournamentQueue.includes(plugin.id)
+                          ? `#${tournamentQueue.indexOf(plugin.id) + 1}`
+                          : '+T'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -700,20 +746,112 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         )}
       </div>
 
-      {/* Host Start Button */}
-      <div className="pb-4">
+      {/* Tournament Mode Builder */}
+      {isHost && (
+        <div className="glass-panel rounded-3xl p-4 space-y-2.5 border border-amber-500/25">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-300">
+              <Trophy className="h-4 w-4" />
+              Tournament Mode (Best of 3 / 5 / 8)
+            </div>
+            <button
+              type="button"
+              onClick={() => setTournamentOpen((v) => !v)}
+              className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                tournamentOpen
+                  ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                  : 'border-slate-700 bg-slate-900 text-slate-300'
+              }`}
+            >
+              {tournamentOpen ? 'Hide' : 'Setup'}
+            </button>
+          </div>
+          {tournamentOpen && (
+            <div className="space-y-2.5 pt-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex gap-1">
+                  {([3, 5, 8] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => {
+                        setTournamentSize(sz);
+                        setTournamentQueue((q) => q.slice(0, sz));
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+                        tournamentSize === sz
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                          : 'border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      Best of {sz}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={autoFillTournament}
+                  className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 px-2.5 py-1 font-bold text-cyan-200 cursor-pointer"
+                >
+                  🎲 Auto-Pick {tournamentSize}
+                </button>
+              </div>
+              <div className="text-[11px] text-slate-400">
+                Tap <strong className="text-amber-300">+T</strong> on game cards above (or click Auto-Pick) to queue games: <strong>{tournamentQueue.length}/{tournamentSize}</strong>
+              </div>
+              {tournamentQueue.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {tournamentQueue.map((id, i) => {
+                    const pl = getGamePlugin(id);
+                    return (
+                      <button
+                        key={`${id}_${i}`}
+                        type="button"
+                        onClick={() => toggleInTournament(id)}
+                        className="rounded-full border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-100 cursor-pointer"
+                      >
+                        {i + 1}. {pl?.icon} {pl?.name} ×
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={tournamentQueue.length < 2}
+                onClick={() => onStartTournament(tournamentQueue)}
+                className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 py-3 text-sm font-black text-slate-950 cursor-pointer disabled:cursor-not-allowed transition"
+              >
+                🏆 Start Tournament ({tournamentQueue.length} Games)
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Host Start Button (+ 1-tap Fill Bots & Start for 3-4+ player games!) */}
+      <div className="pb-4 space-y-2">
         {isHost ? (
-          <button
-            type="button"
-            disabled={!canStart}
-            onClick={onStartGame}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-slate-800 disabled:text-slate-500 py-4 text-base font-black text-slate-950 shadow-[0_0_30px_rgba(34,211,238,0.28)] transition active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed"
-          >
-            <Play className="h-5 w-5 fill-current" />
-            {room.players.length < (selectedPlugin?.minPlayers ?? 2)
-              ? `Need ${selectedPlugin!.minPlayers - room.players.length} more player(s) or +Bot`
-              : `Start ${selectedPlugin?.name ?? 'Match'}`}
-          </button>
+          room.players.length < (selectedPlugin?.minPlayers ?? 2) ? (
+            <button
+              type="button"
+              onClick={onFillBotsAndStart}
+              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-violet-500 hover:bg-violet-400 py-4 text-base font-black text-white shadow-[0_0_28px_rgba(139,92,246,0.35)] transition active:scale-[0.99] cursor-pointer"
+            >
+              <Bot className="h-5 w-5" />
+              Fill {selectedPlugin!.minPlayers - room.players.length} Bot(s) &amp; Start {selectedPlugin?.name}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canStart}
+              onClick={onStartGame}
+              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-slate-800 disabled:text-slate-500 py-4 text-base font-black text-slate-950 shadow-[0_0_30px_rgba(34,211,238,0.28)] transition active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Play className="h-5 w-5 fill-current" />
+              Start {selectedPlugin?.name ?? 'Match'}
+            </button>
+          )
         ) : (
           <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/60 py-3.5 text-center text-sm font-semibold text-slate-400">
             Waiting for host to start <span className="text-white">{selectedPlugin?.name}</span>...

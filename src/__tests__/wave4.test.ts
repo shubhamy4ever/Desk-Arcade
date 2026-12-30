@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { RoomPlayer } from '../types/protocol';
 import { createInitialLudoState, reduceLudo } from '../games/ludo/logic';
 import { createInitialSnakesState, reduceSnakes } from '../games/snakes-ladders/logic';
-import { createInitialBizState, reduceBiz } from '../games/business-india/logic';
 import { createInitialChowkaState, reduceChowka } from '../games/chowka-bara/logic';
 import { createInitialTambolaState, generateTambolaTicket, reduceTambola } from '../games/tambola/logic';
 
@@ -40,16 +39,6 @@ describe('Wave 4 Board & Dice Engine (#25-#29)', () => {
     s = reduceSnakes(s, { type: 'ROLL' }, 'p1', () => 0.3).state; // rolls 2 -> snake 17 blocked
     expect(s.players[0].pos).toBe(17);
     expect(s.players[0].hasShield).toBe(false);
-  });
-
-  it('#27 Business India Turbo: gives 2 starting properties and supports 80% sell', () => {
-    let s = createInitialBizState(makePlayers(2), { mode: 'turbo', rounds: 20 });
-    expect(Object.values(s.owners).filter((o) => o === 'p1')).toHaveLength(2);
-    const tileIdx = Number(Object.keys(s.owners).find((k) => s.owners[Number(k)] === 'p1'));
-    const beforeCash = s.players[0].cash;
-    s = reduceBiz(s, { type: 'SELL_PROP', tileIndex: tileIdx }, 'p1').state;
-    expect(s.players[0].cash).toBeGreaterThan(beforeCash);
-    expect(s.owners[tileIdx]).toBeUndefined();
   });
 
   it('#28 Ashta Chamma: 0 cowries up rolls 8 (Ashta) with bonus roll', () => {

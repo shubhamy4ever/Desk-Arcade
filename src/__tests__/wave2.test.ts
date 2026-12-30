@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { RoomPlayer } from '../types/protocol';
-import { createInitialBhabhiState, projectBhabhi, reduceBhabhi } from '../games/bhabhi/logic';
+import { createInitialGopsState, projectGopsForPlayer, reduceGops } from '../games/gops/logic';
 import { createInitialJokerState, projectJoker, reduceJoker } from '../games/joker-donkey/logic';
 import { createInitialLeastCountState, projectLeastCount, reduceLeastCount } from '../games/least-count/logic';
 import { createInitialUnoState, projectUno, reduceUno } from '../games/uno-house/logic';
-import { createInitialSatteState, reduceSatte } from '../games/satte-pe-satta/logic';
 import { createInitialCallBreakState, reduceCallBreak } from '../games/call-break/logic';
 import { createInitialDehlaState, reduceDehla } from '../games/dehla-pakad/logic';
 import { createInitialCourtPieceState, reduceCourtPiece } from '../games/court-piece/logic';
@@ -24,22 +23,20 @@ function makePlayers(n: number): RoomPlayer[] {
   }));
 }
 
-describe('Wave 2 Card Table Engine (#11-#20)', () => {
-  it('#11 Bhabhi: A♠ leads trick 1 and opponent hands stay secret', () => {
-    const s = createInitialBhabhiState(makePlayers(4));
-    const starter = s.players[s.currentTurnIndex];
-    expect(starter.hand.some((c) => c.rank === 'A' && c.suit === 'S')).toBe(true);
-
-    const p2View = projectBhabhi(s, 'p2');
-    const serialized = JSON.stringify(p2View);
-    for (const c of s.players[0].hand) {
-      if (starter.id !== 'p2') expect(serialized).not.toContain(c.id);
-    }
-
-    const ace = starter.hand.find((c) => c.rank === 'A' && c.suit === 'S')!;
-    const after = reduceBhabhi(s, { type: 'PLAY_CARD', cardId: ace.id }, starter.id);
-    expect(after.error).toBeUndefined();
-    expect(after.state.ledSuit).toBe('S');
+describe('Wave 2 Card Table Engine', () => {
+  it('GOPS: hides simultaneous bids, resolves winner, and carries over ties', () => {
+    let s = createInitialGopsState(makePlayers(2));
+    const prize1 = s.currentPrize!;
+    s = reduceGops(s, { type: 'BID', card: 5 }, 'p1').state;
+    expect(projectGopsForPlayer(s, 'p2').myBid).toBeNull();
+    // Tie carries pot over!
+    s = reduceGops(s, { type: 'BID', card: 5 }, 'p2').state;
+    expect(s.potTotal).toBeGreaterThan(prize1);
+    // Win next round takes stacked pot
+    const pot2 = s.potTotal;
+    s = reduceGops(s, { type: 'BID', card: 10 }, 'p1').state;
+    s = reduceGops(s, { type: 'BID', card: 2 }, 'p2').state;
+    expect(s.players[0].score).toBe(pot2);
   });
 
   it('#12 Joker / Donkey: strips pairs and keeps target hand secret', () => {
@@ -73,16 +70,6 @@ describe('Wave 2 Card Table Engine (#11-#20)', () => {
     expect(res.state.winnerId).toBe('p1');
     expect(res.state.activeColor).toBe('green');
     expect(res.state.pendingDraw).toBe(4);
-  });
-
-  it('#15 Satte Pe Satta: 7♥ starts and blocks passing when playable', () => {
-    const s = createInitialSatteState(makePlayers(4));
-    const starter = s.players[s.currentTurnIndex];
-    const sevenH = starter.hand.find((c) => c.suit === 'H' && c.rank === '7')!;
-    expect(sevenH).toBeDefined();
-    expect(reduceSatte(s, { type: 'PASS' }, starter.id).error).toMatch(/not allowed/i);
-    const after = reduceSatte(s, { type: 'PLAY', cardId: sevenH.id }, starter.id);
-    expect(after.state.piles.H).toEqual({ low: 7, high: 7 });
   });
 
   it('#16 Call Break: deals 13 cards each and collects bids', () => {

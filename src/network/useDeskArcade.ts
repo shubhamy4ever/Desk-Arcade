@@ -897,6 +897,53 @@ export function useDeskArcade() {
     });
   }, [applyHostAction]);
 
+  const fillBotsAndStart = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    const current = hostStateRef.current;
+    if (!current) return;
+    const plugin = GAME_PLUGIN_MAP.get(current.selectedGameId);
+    const needed = Math.max(0, (plugin?.minPlayers ?? 2) - current.players.length);
+    for (let i = 0; i < needed; i++) {
+      applyHostAction({
+        type: 'ADD_BOT',
+        requesterPlayerId: profileRef.current.playerId,
+      });
+    }
+    applyHostAction({
+      type: 'START_GAME',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+    if (plugin) setRecents(recordRecentGame(plugin.id));
+  }, [applyHostAction]);
+
+  const startTournament = useCallback(
+    (gameIds: string[]) => {
+      if (roleRef.current !== 'host') return;
+      applyHostAction({
+        type: 'START_TOURNAMENT',
+        requesterPlayerId: profileRef.current.playerId,
+        gameIds,
+      });
+    },
+    [applyHostAction]
+  );
+
+  const nextTournamentGame = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    applyHostAction({
+      type: 'NEXT_TOURNAMENT_GAME',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+  }, [applyHostAction]);
+
+  const endTournament = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    applyHostAction({
+      type: 'END_TOURNAMENT',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+  }, [applyHostAction]);
+
   return useMemo(
     () => ({
       profile,
@@ -930,6 +977,10 @@ export function useDeskArcade() {
       toggleFavorite,
       addBot,
       fillWithBots,
+      fillBotsAndStart,
+      startTournament,
+      nextTournamentGame,
+      endTournament,
       removeBot,
       addLocalPlayer,
       removeLocalPlayer,
@@ -973,6 +1024,10 @@ export function useDeskArcade() {
       toggleFavorite,
       addBot,
       fillWithBots,
+      fillBotsAndStart,
+      startTournament,
+      nextTournamentGame,
+      endTournament,
       removeBot,
       addLocalPlayer,
       removeLocalPlayer,

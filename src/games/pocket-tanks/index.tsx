@@ -1,11 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameBoardProps, GamePlugin } from '../types';
 import {
   TANK_H,
   TANK_W,
   WEAPONS,
   createInitialPocketTanksState,
+  previewTankTrail,
   reducePocketTanks,
+  tankGroundY,
   type PocketTanksAction,
   type PocketTanksState,
   type TankWeapon,
@@ -25,7 +27,21 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
   const blastRef = useRef<SVGCircleElement | null>(null);
   const lastSeqRef = useRef<number>(view.seq);
 
-  // Smooth 60fps shell flight & explosion burst animation via SVG refs
+  // Auto-face opponent when switching turns
+  useEffect(() => {
+    if (isMyTurn) {
+      const opp = view.players.find((p) => p.id !== myPlayerId);
+      if (opp && active) {
+        setAngle((prev) => {
+          if (opp.x >= active.x && prev > 90) return 45;
+          if (opp.x < active.x && prev < 90) return 135;
+          return prev;
+        });
+      }
+    }
+  }, [isMyTurn, myPlayerId, active, view.players]);
+
+  // Smooth 60fps shell flight & explosion burst animation
   useEffect(() => {
     const arc = view.lastArc;
     if (!arc || arc.length < 2 || view.seq === lastSeqRef.current) return;
@@ -71,18 +87,21 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
     `${TANK_W},${TANK_H}`,
   ].join(' ');
 
-  const getGroundY = (x: number) => {
-    const idx = Math.max(0, Math.min(view.heights.length - 1, Math.round(x / step)));
-    return TANK_H - view.heights[idx];
-  };
+  // LIVE dotted aim trajectory preview!
+  const aimPreview = useMemo(() => {
+    if (!isMyTurn || !active || weapon === 'repair') return [];
+    return previewTankTrail(active.x, view.heights, angle, power, view.wind, 28);
+  }, [isMyTurn, active, view.heights, angle, power, view.wind, weapon]);
+
+  const barrelRad = (angle * Math.PI) / 180;
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-2.5 w-full max-w-md mx-auto px-3 pb-4">
+    <div className="flex flex-1 flex-col items-center gap-2.5 w-full max-w-md mx-auto px-3 pb-4 overflow-y-auto">
       <div className="glass-panel rounded-2xl px-3.5 py-2 w-full flex items-center justify-between text-xs">
         <span className="font-bold truncate" style={{ color: active?.color || '#A3E635' }}>
           {view.lastBanner}
         </span>
-        <span className="font-mono text-cyan-300 shrink-0 ml-2">
+        <span className="font-mono text-cyan-300 shrink-0 ml-2 font-bold">
           Wind {view.wind > 0 ? `→${view.wind}` : view.wind < 0 ? `←${Math.abs(view.wind)}` : '0'}
         </span>
       </div>
@@ -91,75 +110,151 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
         {view.players.map((p) => (
           <div key={p.id} className="flex-1 glass-panel rounded-xl px-3 py-1.5 text-xs">
             <div className="flex justify-between font-bold">
-              <span style={{ color: p.color }}>{p.emoji} {p.nickname}</span>
+              <span style={{ color: p.color }} className="truncate">{p.emoji} {p.nickname}</span>
               <span className="font-mono text-white">{p.hp}hp</span>
             </div>
             <div className="h-1.5 bg-slate-800 rounded-full mt-1 overflow-hidden">
-              <div className="h-full" style={{ width: `${p.hp}%`, backgroundColor: p.color }} />
+              <div className="h-full transition-all duration-300" style={{ width: `${p.hp}%`, backgroundColor: p.color }} />
             </div>
           </div>
         ))}
       </div>
 
       <div className="glass-panel rounded-2xl p-1.5 w-full">
-        <svg viewBox={`0 0 ${TANK_W} ${TANK_H}`} className="w-full rounded-xl bg-gradient-to-b from-[#0F172A] to-[#1E293B]">
-          <polygon points={polyPoints} fill="#3F6212" stroke="#84CC16" strokeWidth={1.5} />
+        <svg viewBox={`0 0 ${TANK_W} ${TANK_H}`} className="w-full rounded-xl bg-gradient-to-b from-[#0B1220] to-[#1E293B]">
+          {/* Subtle sky stars */}
+          <circle cx="48" cy="24" r="1" fill="#FFF" opacity="0.4" />
+          <circle cx="142" cy="18" r="1.2" fill="#FFF" opacity="0.35" />
+          <circle cx="268" cy="30" r="1" fill="#FFF" opacity="0.45" />
+          <circle cx="315" cy="16" r="1.1" fill="#FFF" opacity="0.3" />
+
+          {/* Destructible Hill */}
+          <polygon points={polyPoints} fill="#365314" stroke="#84CC16" strokeWidth={1.6} />
+
+          {/* Previous shot faint trail */}
           {view.lastArc.length > 1 && (
             <polyline
               points={view.lastArc.map((pt) => `${pt.x},${pt.y}`).join(' ')}
               fill="none"
               stroke="#FBBF24"
-              strokeWidth={2}
-              strokeDasharray="4 3"
-              opacity={0.55}
+              strokeWidth={1.5}
+              strokeDasharray="3 4"
+              opacity={0.3}
             />
           )}
+
+          {/* LIVE Aim Preview Trail */}
+          {aimPreview.map((pt, i) => (
+            <circle
+              key={i}
+              cx={pt.x}
+              cy={pt.y}
+              r={i % 2 === 0 ? 2.2 : 1.4}
+              fill="#22D3EE"
+              opacity={Math.max(0.18, 1 - i / aimPreview.length)}
+            />
+          ))}
+
+          {/* Flying Shell & Blast */}
           <circle ref={shellRef} r={4.5} fill="#FEF08A" opacity={0} />
           <circle ref={blastRef} r={10} fill="none" stroke="#FB7185" strokeWidth={4} opacity={0} />
+
+          {/* Tanks with Live Aim Barrel */}
           {view.players.map((p) => {
-            const gy = getGroundY(p.x);
+            const gy = tankGroundY(view.heights, p.x);
+            const showMyBarrel = isMyTurn && p.id === myPlayerId;
             return (
               <g key={p.id} transform={`translate(${p.x}, ${gy})`}>
-                <rect x={-12} y={-10} width={24} height={10} rx={3} fill={p.color} />
-                <circle cx={0} cy={-11} r={5} fill="#F8FAFC" />
+                {showMyBarrel && (
+                  <line
+                    x1={0}
+                    y1={-10}
+                    x2={Math.cos(barrelRad) * 20}
+                    y2={-10 - Math.sin(barrelRad) * 20}
+                    stroke="#F8FAFC"
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                )}
+                <rect x={-13} y={-10} width={26} height={10} rx={4} fill={p.color} stroke="#0F172A" strokeWidth={1.2} />
+                <circle cx={0} cy={-11} r={5.5} fill="#F8FAFC" stroke={p.color} strokeWidth={1.5} />
               </g>
             );
           })}
         </svg>
       </div>
 
-      {isMyTurn && (
+      {isMyTurn && active && (
         <div className="glass-panel rounded-2xl p-3 w-full space-y-2.5 text-xs">
+          {/* Move Tank Left/Right */}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={active.movesLeft <= 0}
+              onClick={() => dispatch({ type: 'MOVE', dir: 'left' })}
+              className="rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 disabled:opacity-35 px-3 py-1.5 font-bold cursor-pointer"
+            >
+              ◀ Move
+            </button>
+            <span className="text-[11px] font-mono text-slate-400">Fuel: {'▮'.repeat(active.movesLeft)}</span>
+            <button
+              type="button"
+              disabled={active.movesLeft <= 0}
+              onClick={() => dispatch({ type: 'MOVE', dir: 'right' })}
+              className="rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 disabled:opacity-35 px-3 py-1.5 font-bold cursor-pointer"
+            >
+              Move ▶
+            </button>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1">
-              <div className="flex justify-between"><span>Angle</span><span className="font-mono">{angle}°</span></div>
-              <input type="range" min={10} max={170} value={angle} onChange={(e) => setAngle(Number(e.target.value))} className="w-full accent-lime-400" />
+              <div className="flex justify-between"><span>Angle</span><span className="font-mono font-bold text-cyan-300">{angle}°</span></div>
+              <input type="range" min={10} max={170} value={angle} onChange={(e) => setAngle(Number(e.target.value))} className="w-full accent-cyan-400" />
             </label>
             <label className="space-y-1">
-              <div className="flex justify-between"><span>Power</span><span className="font-mono">{power}%</span></div>
+              <div className="flex justify-between"><span>Power</span><span className="font-mono font-bold text-amber-300">{power}%</span></div>
               <input type="range" min={20} max={100} value={power} onChange={(e) => setPower(Number(e.target.value))} className="w-full accent-amber-400" />
             </label>
           </div>
-          <div className="grid grid-cols-4 gap-1">
-            {(['standard', 'triple', 'bouncer', 'nuke'] as TankWeapon[]).map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => setWeapon(w)}
-                className={`rounded-lg border py-1 text-[10px] font-bold cursor-pointer ${
-                  weapon === w ? 'border-amber-400 bg-amber-500/20 text-amber-200' : 'border-slate-800 text-slate-400'
-                }`}
-              >
-                {WEAPONS[w].label.split(' ')[0]}
-              </button>
-            ))}
+
+          {/* 6 Weapons & Abilities */}
+          <div className="grid grid-cols-3 gap-1.5">
+            {(['standard', 'triple', 'bouncer', 'cluster', 'nuke', 'repair'] as TankWeapon[]).map((w) => {
+              const disabledAmmo =
+                (w === 'nuke' && active.nukesLeft <= 0) ||
+                (w === 'repair' && active.repairsLeft <= 0);
+              const badge = w === 'nuke' ? ` (${active.nukesLeft})` : w === 'repair' ? ` (${active.repairsLeft})` : '';
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  disabled={disabledAmmo}
+                  onClick={() => setWeapon(w)}
+                  className={`rounded-lg border py-1.5 text-[10px] font-bold cursor-pointer disabled:opacity-35 ${
+                    weapon === w
+                      ? w === 'repair'
+                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                        : 'border-amber-400 bg-amber-500/20 text-amber-200'
+                      : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                  }`}
+                >
+                  {WEAPONS[w].emoji} {WEAPONS[w].label}{badge}
+                </button>
+              );
+            })}
           </div>
+
           <button
             type="button"
             onClick={() => dispatch({ type: 'FIRE', angleDeg: angle, power, weapon })}
-            className="w-full rounded-xl bg-rose-500 hover:bg-rose-400 py-2.5 text-sm font-black text-white cursor-pointer"
+            className={`w-full rounded-xl py-2.5 text-sm font-black cursor-pointer transition ${
+              weapon === 'repair'
+                ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                : 'bg-rose-500 hover:bg-rose-400 text-white'
+            }`}
           >
-            💥 Fire {WEAPONS[weapon].label}
+            {weapon === 'repair' ? '✚ Use Repair Kit (+25 HP)' : `💥 Fire ${WEAPONS[weapon].label}`}
           </button>
         </div>
       )}
@@ -175,13 +270,13 @@ export const pocketTanksPlugin: GamePlugin<
 > = {
   id: 'pocket-tanks',
   name: 'Pocket Tanks',
-  tagline: 'Destructible hill artillery with wind & 4 weapon types',
+  tagline: 'Live aim trail, destructible hills, move fuel & 6 weapons!',
   category: 'physics',
   playStyle: 'silent',
   rulesSummary: [
-    'Adjust Angle, Power, and Weapon (Standard, Triple, Bouncer, Crater Nuke).',
-    'Watch the wind indicator — shells carve craters into the hill!',
-    'Reduce the enemy tank to 0 HP to win.',
+    'Use the live dotted aim trail & barrel to dial in Angle and Power against wind.',
+    'Move left/right (3 fuel per turn) to dodge craters or get a better shot.',
+    '6 abilities: Standard, Triple, Bouncer, Cluster Bomb, Crater Nuke (2×), and Repair Kit (+25 HP).',
   ],
   minPlayers: 2,
   maxPlayers: 2,
@@ -198,16 +293,16 @@ export const pocketTanksPlugin: GamePlugin<
     const me = s.players[s.currentTurnIndex];
     const opp = s.players.find((p) => p.id !== botId);
     if (s.winnerId || !me || me.id !== botId || !opp) return null;
+    if (me.hp <= 45 && me.repairsLeft > 0) {
+      return { type: 'FIRE', angleDeg: 45, power: 50, weapon: 'repair' };
+    }
     const shootRight = opp.x >= me.x;
-    const angleDeg = shootRight
-      ? Math.round(42 + Math.random() * 18)
-      : Math.round(120 + Math.random() * 18);
+    const angleDeg = shootRight ? Math.round(42 + Math.random() * 18) : Math.round(120 + Math.random() * 18);
     const dist = Math.abs(opp.x - me.x);
     const power = Math.max(35, Math.min(95, Math.round(dist * 0.26 - s.wind * 5 + (Math.random() - 0.5) * 14)));
-    const weapons: TankWeapon[] = ['standard', 'triple', 'bouncer', 'nuke'];
+    const weapons: TankWeapon[] = ['standard', 'triple', 'bouncer', 'cluster', ...(me.nukesLeft > 0 ? ['nuke' as const] : [])];
     const weapon = weapons[Math.floor(Math.random() * weapons.length)];
     return { type: 'FIRE', angleDeg, power, weapon };
   },
   renderBoard: PocketTanksBoard,
 };
-

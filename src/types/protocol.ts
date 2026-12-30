@@ -11,6 +11,16 @@ export type GameCategory =
 export type TurnTimerOption = 0 | 15 | 25 | 40;
 export type BotDifficulty = 'chill' | 'normal' | 'smart';
 
+export interface TournamentState {
+  active: boolean;
+  totalGames: number;
+  queue: string[];
+  currentIndex: number;
+  scores: Record<string, number>;
+  history: Array<{ gameId: string; winnerId: string | null }>;
+  championId: string | null;
+}
+
 export interface PlayerProfile {
   playerId: string;
   nickname: string;
@@ -96,6 +106,7 @@ export interface RoomPublicView {
   gameConfig: unknown;
   turnTimerSeconds: TurnTimerOption;
   botDifficulty: BotDifficulty;
+  tournament: TournamentState | null;
   players: RoomPlayer[];
   spectators: RoomPlayer[];
   leaderboard: LeaderboardEntry[];

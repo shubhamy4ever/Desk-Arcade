@@ -3,8 +3,6 @@ import type { RoomPlayer } from '../types/protocol';
 import { createInitialDrawState, projectDrawGuess, reduceDrawGuess } from '../games/draw-and-guess/logic';
 import { createInitialWordBombState, reduceWordBomb } from '../games/word-bomb/logic';
 import { createInitialWordleState, evaluateWordleGuess, projectWordle, reduceWordle } from '../games/wordle-race/logic';
-import { createInitialBattleshipState, projectBattleship, reduceBattleship } from '../games/battleship/logic';
-import { createInitialOthelloState, getOthelloLegalMoves, reduceOthello } from '../games/othello/logic';
 import { createInitialSnakeState, reduceSnakeBattle } from '../games/snake-battle/logic';
 
 function makePlayers(n: number): RoomPlayer[] {
@@ -53,25 +51,6 @@ describe('Wave 7 Word, Drawing & Quick Strategy (#39-#44)', () => {
     const p2View = projectWordle(s, 'p2');
     expect(p2View.players[0].rows[0].word).toBeNull();
     expect(p2View.players[0].rows[0].colors).toHaveLength(5);
-  });
-
-  it('#42 Battleship: hides opponent ship coordinates in projectForPlayer', () => {
-    let s = createInitialBattleshipState(makePlayers(2));
-    const pub = projectBattleship(s, 'p1');
-    expect('ships' in pub).toBe(false);
-    expect(pub.myShips).toBeDefined();
-    s = reduceBattleship(s, { type: 'READY' }, 'p1').state;
-    s = reduceBattleship(s, { type: 'READY' }, 'p2').state;
-    expect(s.phase).toBe('battle');
-  });
-
-  it('#43 Othello: flips sandwiched discs on legal moves', () => {
-    const s = createInitialOthelloState(makePlayers(2));
-    const moves = getOthelloLegalMoves(s.board, 'p1');
-    expect(moves.length).toBeGreaterThan(0);
-    const [r, c] = moves[0];
-    const after = reduceOthello(s, { type: 'PLACE', r, c }, 'p1');
-    expect(after.state.players[0].count).toBeGreaterThan(2);
   });
 
   it('#44 Snake Battle: advances snakes on fixed host tick and wraps walls', () => {

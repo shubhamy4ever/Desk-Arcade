@@ -148,7 +148,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {/* Emoji Picker */}
           <div className="space-y-1.5">
             <div className="text-[11px] uppercase tracking-wider text-slate-400">
-              Avatar
+              Your Player Avatar
             </div>
             <div className="grid grid-cols-6 gap-1.5">
               {AVATAR_EMOJIS.map((emoji) => {
