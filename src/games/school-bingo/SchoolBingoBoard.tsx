@@ -137,25 +137,45 @@ export const SchoolBingoBoard: React.FC<
         </div>
       ) : (
         <div
-          className="rounded-2xl px-3.5 py-2.5 border flex items-center justify-between gap-2"
+          className="rounded-3xl px-4 py-3 border flex items-center justify-between gap-3"
           style={{
             borderColor: `${activePlayer?.color || '#FBBF24'}66`,
             backgroundColor: `${activePlayer?.color || '#FBBF24'}14`,
           }}
         >
-          <span className="text-sm font-black truncate" style={{ color: activePlayer?.color || '#FBBF24' }}>
-            {isMyTurn
-              ? view.doubleCallRemaining > 1
-                ? `YOUR TURN (Double Call: ${view.doubleCallRemaining} left)`
-                : 'YOUR TURN — Tap a number!'
-              : activePlayer
-                ? `${activePlayer.emoji} ${activePlayer.nickname}'s turn`
-                : 'Match complete'}
-          </span>
-          {lastCalled !== null && (
-            <span className="rounded-lg bg-slate-950/80 border border-slate-700 px-2 py-0.5 text-xs font-mono font-bold text-amber-300 shrink-0">
-              Last: {lastCalled}
+          <div className="min-w-0 space-y-1">
+            <span className="block text-sm font-black truncate" style={{ color: activePlayer?.color || '#FBBF24' }}>
+              {isMyTurn
+                ? view.doubleCallRemaining > 1
+                  ? `YOUR TURN (Double: ${view.doubleCallRemaining} left)`
+                  : 'YOUR TURN — Tap a number!'
+                : activePlayer
+                  ? `${activePlayer.emoji} ${activePlayer.nickname}'s turn`
+                  : 'Match complete'}
             </span>
+            {view.calledNumbers.length > 1 && (
+              <div className="flex items-center gap-1 flex-wrap">
+                <span className="text-[10px] text-slate-500">Prev:</span>
+                {view.calledNumbers.slice(-5, -1).reverse().map((n) => (
+                  <span key={n} className="rounded bg-slate-950/70 border border-slate-700 px-1.5 py-0.5 text-[10px] font-mono text-slate-300">
+                    {n}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          {lastCalled !== null && (
+            <div
+              key={`bingo_num_${lastCalled}`}
+              className="flex flex-col items-center justify-center h-16 w-16 rounded-2xl bg-amber-400/20 border-2 border-amber-400 shadow-[0_0_22px_rgba(251,191,36,0.3)] shrink-0 animate-pop-in"
+            >
+              <span className="text-[9px] uppercase font-bold tracking-wider text-amber-200 leading-none">
+                Called
+              </span>
+              <span className="text-3xl font-black font-mono text-amber-100 leading-none mt-0.5">
+                {lastCalled}
+              </span>
+            </div>
           )}
         </div>
       )}

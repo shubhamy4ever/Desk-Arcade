@@ -3,6 +3,7 @@ import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
   DEFAULT_WB_CONFIG,
   createInitialWordBombState,
+  getWordBombBotMove,
   reduceWordBomb,
   type WordBombAction,
   type WordBombConfig,
@@ -49,10 +50,19 @@ const WbBoard: React.FC<GameBoardProps<WordBombState, WordBombAction>> = ({ view
 
   return (
     <div className="flex flex-1 flex-col gap-3 w-full max-w-md mx-auto px-3 pb-4">
-      <div className="glass-panel rounded-3xl p-5 text-center space-y-1 border border-rose-500/40">
-        <div className="text-3xl">💣</div>
-        <div className="text-xl font-black text-amber-300">{view.prompt}</div>
+      <div className="glass-panel rounded-3xl p-6 text-center space-y-2 border-2 border-rose-500/45 shadow-[0_0_28px_rgba(244,63,94,0.18)]">
+        <div className="text-[11px] uppercase font-bold tracking-widest text-rose-300">
+          💣 Beat the Fuse
+        </div>
+        <div className="text-4xl font-black text-amber-300 tracking-wide leading-tight">
+          {view.prompt}
+        </div>
         <div className="text-xs text-slate-300">{view.lastBanner}</div>
+        {view.lastWord && (
+          <div className="inline-block rounded-full bg-slate-800 border border-slate-700 px-3 py-0.5 text-[11px] font-bold text-cyan-200">
+            Last: &ldquo;{view.lastWord}&rdquo;
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap justify-center gap-1.5">
@@ -101,6 +111,7 @@ export const wordBombPlugin: GamePlugin<WordBombState, WordBombState, WordBombAc
   getWinnerId: (s) => s.winnerId,
   getCurrentTurnPlayerId: (s) =>
     s.winnerId ? null : s.players[s.currentTurnIndex]?.id ?? null,
+  getBotMove: getWordBombBotMove,
   getAutoMove: () => ({ type: 'BOOM' }),
   renderBoard: WbBoard,
   renderSettings: WbSettings,

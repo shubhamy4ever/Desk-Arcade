@@ -92,30 +92,39 @@ const UnoBoard: React.FC<GameBoardProps<UnoPublicView, UnoAction>> = ({
       </div>
 
       <div className="glass-panel rounded-3xl p-4 w-full flex flex-col items-center gap-3">
-        <div className="text-xs font-bold" style={{ color: active?.color || '#22D3EE' }}>
+        <div className="text-sm font-black uppercase tracking-wide" style={{ color: active?.color || '#22D3EE' }}>
           {isMyTurn ? 'YOUR TURN' : `${active?.emoji ?? ''} ${active?.nickname ?? ''}'s turn`}
-          {view.pendingDraw > 0 && ` · +${view.pendingDraw} stacked!`}
+          {view.pendingDraw > 0 && (
+            <span className="ml-2 rounded-full bg-rose-500/25 border border-rose-400 px-2 py-0.5 text-rose-200">
+              +{view.pendingDraw} STACKED!
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-6">
           <button
             type="button"
             disabled={!isMyTurn}
             onClick={() => dispatch({ type: 'DRAW' })}
-            className="w-16 h-24 rounded-2xl border-2 border-slate-600 bg-slate-900 hover:border-cyan-400 disabled:opacity-45 font-black text-xs text-slate-200 cursor-pointer disabled:cursor-default transition"
+            className="w-20 h-28 rounded-2xl border-2 border-slate-600 bg-slate-900 hover:border-cyan-400 disabled:opacity-45 font-black text-xs text-slate-200 cursor-pointer disabled:cursor-default transition"
           >
             {view.pendingDraw > 0 ? `Draw ${view.pendingDraw}` : `Draw (${view.deckCount})`}
           </button>
 
-          <div
-            className={`w-16 h-24 rounded-2xl border-2 flex flex-col items-center justify-center font-black text-xl shadow-xl ${UNO_BG[view.topCard.color]}`}
-          >
-            <span className="uppercase">{view.topCard.value}</span>
-            {view.topCard.color === 'wild' && (
-              <span className="text-[10px] uppercase mt-1 px-1.5 rounded bg-black/40 text-white">
-                {view.activeColor}
-              </span>
-            )}
+          <div className="flex flex-col items-center gap-1.5">
+            <div
+              className={`w-24 h-32 rounded-2xl border-4 flex flex-col items-center justify-center font-black text-4xl shadow-2xl ${UNO_BG[view.topCard.color]}`}
+            >
+              <span className="uppercase leading-none">{view.topCard.value}</span>
+              {view.topCard.color === 'wild' && (
+                <span className="text-xs uppercase mt-1.5 px-2 py-0.5 rounded-full bg-black/50 text-white tracking-wider">
+                  {view.activeColor}
+                </span>
+              )}
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+              Color: <strong className="text-white">{view.activeColor}</strong>
+            </span>
           </div>
         </div>
 

@@ -38,11 +38,11 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-end sm:items-end sm:justify-start bg-black/55 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex flex-col justify-end sm:items-end sm:justify-start bg-black/60 animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="w-full sm:w-96 sm:mt-14 sm:mr-3 max-h-[70vh] sm:max-h-[75vh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-slate-700/80 bg-[#0F141D]/95 shadow-2xl overflow-hidden"
+        className="w-full sm:w-96 sm:mt-14 sm:mr-3 max-h-[70vh] sm:max-h-[75vh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-slate-700/80 bg-[#0F141D] shadow-2xl overflow-hidden animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800/90 shrink-0">

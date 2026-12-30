@@ -21,9 +21,8 @@ const TambolaSettings: React.FC<GameSettingsProps<TambolaConfig>> = ({ config, o
           type="button"
           disabled={disabled}
           onClick={() => onChange({ speedSec: s })}
-          className={`rounded-lg border px-2.5 py-1 font-bold ${
-            config.speedSec === s ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200' : 'border-slate-700 text-slate-400'
-          }`}
+          className={`rounded-lg border px-2.5 py-1 font-bold ${config.speedSec === s ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200' : 'border-slate-700 text-slate-400'
+            }`}
         >
           {s === 0 ? 'Manual' : `${s}s`}
         </button>
@@ -55,16 +54,47 @@ const TambolaBoard: React.FC<
     return () => clearInterval(id);
   }, [isHost, view.config.speedSec, view.winnerId, view.remaining, dispatch]);
 
+  // Space shortcut for Host to call next number in manual mode
+  useEffect(() => {
+    if (!isHost || view.winnerId || view.remaining <= 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        dispatch({ type: 'CALL_NEXT' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isHost, view.winnerId, view.remaining, dispatch]);
+
+  const recentCalled = view.called.slice(-6, -1).reverse();
+
   return (
     <div className="flex flex-1 flex-col gap-3 w-full max-w-xl mx-auto px-3 pb-4">
-      <div className="glass-panel rounded-2xl p-3 flex items-center justify-between gap-2">
-        <div>
-          <div className="text-[11px] text-slate-400">
-            Called: {view.called.length}/90
+      {/* BIG Hero Called Number */}
+      <div className="glass-panel rounded-3xl p-4 flex items-center justify-between gap-3 border border-cyan-500/35">
+        <div className="space-y-1 min-w-0">
+          <div className="text-[11px] uppercase tracking-widest text-slate-400 font-bold">
+            Number Called ({view.called.length}/90)
           </div>
-          <div className="text-sm font-bold text-amber-200">{view.lastBanner}</div>
+          <div className="text-xs font-semibold text-amber-200 truncate">{view.lastBanner}</div>
+          {recentCalled.length > 0 && (
+            <div className="flex items-center gap-1 pt-1 flex-wrap">
+              <span className="text-[10px] text-slate-500">Prev:</span>
+              {recentCalled.map((n) => (
+                <span key={n} className="rounded-lg bg-slate-900 border border-slate-700 px-1.5 py-0.5 text-[11px] font-mono font-bold text-slate-300">
+                  {n}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-        <div className="h-12 w-12 rounded-2xl bg-cyan-500/20 border border-cyan-400/60 flex items-center justify-center text-xl font-black text-cyan-200 shrink-0">
+        <div
+          key={`tam_num_${lastNum ?? 'none'}`}
+          className="h-20 w-20 rounded-3xl bg-cyan-500/20 border-2 border-cyan-400 shadow-[0_0_28px_rgba(34,211,238,0.3)] flex items-center justify-center text-4xl font-black text-cyan-100 shrink-0 font-mono animate-pop-in"
+        >
           {lastNum ?? '—'}
         </div>
       </div>
@@ -78,13 +108,12 @@ const TambolaBoard: React.FC<
               return (
                 <div
                   key={`${r},${c}`}
-                  className={`aspect-square rounded-lg border flex items-center justify-center text-xs font-black ${
-                    num === null
-                      ? 'bg-slate-950/40 border-slate-900'
-                      : hit
-                        ? 'bg-emerald-500/30 border-emerald-400 text-emerald-100 line-through'
-                        : 'bg-slate-900/80 border-slate-700 text-white'
-                  }`}
+                  className={`aspect-square rounded-lg border flex items-center justify-center text-xs font-black ${num === null
+                    ? 'bg-slate-950/40 border-slate-900'
+                    : hit
+                      ? 'bg-emerald-500/30 border-emerald-400 text-emerald-100 line-through'
+                      : 'bg-slate-900/80 border-slate-700 text-white'
+                    }`}
                 >
                   {num ?? ''}
                 </div>
@@ -105,11 +134,10 @@ const TambolaBoard: React.FC<
               type="button"
               disabled={Boolean(claimedBy)}
               onClick={() => dispatch({ type: 'CLAIM', claim: cl.id })}
-              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                claimedBy
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 opacity-75'
-                  : 'border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer'
-              }`}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${claimedBy
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 opacity-75'
+                : 'border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer'
+                }`}
             >
               {cl.label} {winnerName ? `✓ ${winnerName}` : ''}
             </button>

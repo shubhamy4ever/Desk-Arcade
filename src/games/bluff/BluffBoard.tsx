@@ -310,20 +310,24 @@ export const BluffBoard: React.FC<GameBoardProps<BluffPublicView, BluffAction>> 
               </div>
 
               <div className="space-y-1 text-left">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  Round #{view.roundNumber} · Declared Rank
+                <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                  Round #{view.roundNumber} · Claimed Rank
                 </div>
                 {view.activeDeclaredRank ? (
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-4xl font-black text-cyan-300 leading-none">
-                      {view.activeDeclaredRank}
-                    </span>
-                    {lastDropper && view.lastDropSummary && (
-                      <span className="text-xs text-slate-300">
-                        last: <span className="font-semibold text-white">{lastDropper.nickname}</span>{' '}
-                        dropped <span className="font-bold text-amber-300">{view.lastDropSummary.count}</span>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-5xl font-black text-cyan-300 leading-none drop-shadow-[0_0_16px_rgba(34,211,238,0.45)]">
+                        {view.activeDeclaredRank}
                       </span>
-                    )}
+                      {lastDropper && view.lastDropSummary && (
+                        <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-xs leading-tight">
+                          <div className="font-bold text-white">{lastDropper.nickname} claimed</div>
+                          <div className="font-black text-amber-300">
+                            {view.lastDropSummary.count}× {view.activeDeclaredRank}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="text-sm font-semibold text-slate-200">

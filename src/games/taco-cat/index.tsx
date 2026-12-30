@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import type { GameBoardProps, GamePlugin } from '../types';
 import {
   CHANT_WORDS,
@@ -21,28 +21,66 @@ const TcgBoard: React.FC<GameBoardProps<TcgPublicView, TcgAction>> = ({
   const isMyFlip = view.phase === 'play' && view.currentTurnPlayerId === myPlayerId;
   const isSlap = view.phase === 'slap-window';
   const topMeta = view.topCard ? TCG_META[view.topCard] : null;
+  const spokenMeta = view.spokenWord ? TCG_META[view.spokenWord] : null;
+
+  // Keyboard shortcuts: Space = SLAP!, Enter / F = Flip Card
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!view.mySlapped && view.phase !== 'finished') {
+          dispatch({ type: 'SLAP' });
+        }
+      } else if ((e.code === 'Enter' || e.key.toLowerCase() === 'f') && isMyFlip) {
+        e.preventDefault();
+        dispatch({ type: 'FLIP' });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dispatch, view.mySlapped, view.phase, isMyFlip]);
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-between gap-3 w-full max-w-md mx-auto px-3 pb-4">
+    <div className="flex flex-1 flex-col items-center justify-between gap-2.5 w-full max-w-md mx-auto px-3 pb-4">
       <div className="w-full space-y-2">
+        {/* BIG Priority Spoken Callout Banner */}
         <div
-          className={`glass-panel rounded-2xl px-3.5 py-2 text-center text-xs font-bold border ${
+          className={`rounded-3xl border-2 px-4 py-2.5 text-center transition ${
             isSlap
-              ? 'border-rose-400 bg-rose-500/20 text-rose-100 animate-pulse'
-              : 'border-slate-800 text-amber-200'
+              ? 'border-rose-400 bg-rose-500/25 shadow-[0_0_28px_rgba(244,63,94,0.4)] animate-pulse'
+              : 'border-slate-800 bg-slate-900/80'
           }`}
         >
-          {view.lastBanner}
+          <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+            {isSlap ? '🚨 Reflex Call — Hit Space or Tap!' : view.spokenWord ? 'Caller Said' : 'Next Chant Word'}
+          </div>
+          <div
+            className="text-4xl sm:text-5xl font-black uppercase tracking-wide leading-tight"
+            style={{
+              color: isSlap ? '#FFF' : spokenMeta?.color || TCG_META[view.nextChantWord].color,
+            }}
+          >
+            {view.spokenWord ? `${view.spokenWord}!` : `${view.nextChantWord}!`}
+          </div>
+          {isSlap && topMeta && (
+            <div className="text-xs font-black uppercase tracking-wider text-amber-200 mt-0.5">
+              {topMeta.emoji} {topMeta.label} → {topMeta.action}
+            </div>
+          )}
         </div>
 
-        {/* Chant Strip */}
+        {/* Chant Sequence Strip */}
         <div className="flex items-center justify-center gap-1">
           {CHANT_WORDS.map((w) => {
             const active = view.nextChantWord === w && view.phase === 'play';
             return (
               <span
                 key={w}
-                className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase transition ${
                   active
                     ? 'bg-cyan-400 text-slate-950 scale-105'
                     : 'bg-slate-900/70 text-slate-500 border border-slate-800'
@@ -79,23 +117,21 @@ const TcgBoard: React.FC<GameBoardProps<TcgPublicView, TcgAction>> = ({
         </div>
       </div>
 
-      {/* Center Pile Card */}
+      {/* GIANT Center Pile Card */}
       <div
-        className={`w-48 h-56 rounded-3xl border-2 flex flex-col items-center justify-center gap-2 transition ${
+        key={`tcg_card_${view.centerPileCount}_${view.topCard ?? 'empty'}`}
+        className={`w-56 h-60 rounded-3xl border-2 flex flex-col items-center justify-center gap-1.5 transition-transform duration-150 animate-pop-in ${
           isSlap
-            ? 'border-rose-400 bg-rose-500/20 shadow-[0_0_40px_rgba(244,63,94,0.35)] scale-105'
-            : 'border-slate-700 bg-slate-900/80'
+            ? 'border-rose-400 bg-rose-500/20 shadow-[0_0_46px_rgba(244,63,94,0.45)] scale-105'
+            : 'border-slate-700 bg-slate-900/90'
         }`}
       >
         {topMeta ? (
           <>
-            <span className="text-7xl leading-none">{topMeta.emoji}</span>
-            <span className="text-xl font-black text-white">{topMeta.label}</span>
-            {view.spokenWord && (
-              <span className="text-[11px] font-mono uppercase text-slate-400">
-                Said: &ldquo;{view.spokenWord}&rdquo;
-              </span>
-            )}
+            <span className="text-8xl leading-none">{topMeta.emoji}</span>
+            <span className="text-2xl font-black uppercase text-white tracking-wide">
+              {topMeta.label}
+            </span>
           </>
         ) : (
           <>
@@ -104,36 +140,46 @@ const TcgBoard: React.FC<GameBoardProps<TcgPublicView, TcgAction>> = ({
           </>
         )}
         <span className="text-[11px] font-mono text-amber-300 font-bold">
-          {view.centerPileCount} card(s)
+          {view.centerPileCount} card(s) in pile
         </span>
       </div>
 
-      {/* Reflex Buttons */}
+      {/* Reflex Buttons with Keyboard Hints */}
       <div className="w-full space-y-2">
         <button
           type="button"
           disabled={view.mySlapped || view.phase === 'finished'}
           onClick={() => dispatch({ type: 'SLAP' })}
-          className={`w-full rounded-3xl py-5 text-xl font-black uppercase tracking-wider transition active:scale-[0.96] cursor-pointer disabled:opacity-45 ${
+          className={`w-full rounded-3xl py-5 px-4 flex items-center justify-center gap-2 text-xl font-black uppercase tracking-wider transition active:scale-[0.96] cursor-pointer disabled:opacity-45 ${
             isSlap
-              ? 'bg-rose-500 hover:bg-rose-400 text-white shadow-[0_0_32px_rgba(244,63,94,0.5)]'
+              ? 'bg-rose-500 hover:bg-rose-400 text-white shadow-[0_0_36px_rgba(244,63,94,0.55)]'
               : 'border-2 border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200'
           }`}
         >
-          {view.mySlapped
-            ? '✓ Slapped! Safe!'
-            : isSlap && topMeta
-              ? `👋 ${topMeta.action}`
-              : '👋 SLAP!'}
+          <span>
+            {view.mySlapped
+              ? '✓ Slapped! Safe!'
+              : isSlap && topMeta
+                ? `👋 ${topMeta.action}`
+                : '👋 SLAP!'}
+          </span>
+          {!view.mySlapped && view.phase !== 'finished' && (
+            <kbd className="hidden sm:inline-block rounded-md bg-black/35 border border-white/25 px-2 py-0.5 text-[10px] font-mono tracking-normal">
+              SPACE
+            </kbd>
+          )}
         </button>
 
         {isMyFlip && (
           <button
             type="button"
             onClick={() => dispatch({ type: 'FLIP' })}
-            className="w-full rounded-2xl bg-cyan-400 hover:bg-cyan-300 py-3.5 text-sm font-black text-slate-950 transition active:scale-[0.98] cursor-pointer"
+            className="w-full rounded-2xl bg-cyan-400 hover:bg-cyan-300 py-3.5 px-4 flex items-center justify-center gap-2 text-sm font-black text-slate-950 transition active:scale-[0.98] cursor-pointer"
           >
-            Flip Card &amp; Say &ldquo;{view.nextChantWord.toUpperCase()}&rdquo;
+            <span>Flip Card &amp; Call &ldquo;{view.nextChantWord.toUpperCase()}&rdquo;</span>
+            <kbd className="hidden sm:inline-block rounded-md bg-slate-950/20 border border-slate-950/30 px-1.5 py-0.5 text-[10px] font-mono">
+              ENTER
+            </kbd>
           </button>
         )}
       </div>

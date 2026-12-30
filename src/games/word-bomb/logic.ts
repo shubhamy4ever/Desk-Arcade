@@ -1,4 +1,4 @@
-import { ATLAS_PLACE_SET } from '../../data/words/atlasPlaces';
+import { ATLAS_PLACES, ATLAS_PLACE_SET } from '../../data/words/atlasPlaces';
 import { COMMON_WORDS_SET, EASY_CHUNKS, NPAT_BOMB_CATEGORIES } from '../../data/words/wordPacks';
 import type { RoomPlayer } from '../../types/protocol';
 
@@ -159,8 +159,8 @@ export function reduceWordBomb(
     if (!norm.startsWith(state.requiredLetter)) {
       return { state, error: `Place must start with "${state.requiredLetter.toUpperCase()}".` };
     }
-    if (!ATLAS_PLACE_SET.has(norm)) {
-      return { state, error: 'Not found in offline Atlas list.' };
+    if (!state.config.lenientGroupMode && !ATLAS_PLACE_SET.has(norm)) {
+      return { state, error: 'Not found in offline Atlas list (enable Lenient Mode to allow all places).' };
     }
   }
 
@@ -178,5 +178,31 @@ export function reduceWordBomb(
       seq: state.seq + 1,
     },
   };
+}
+
+export function getWordBombBotMove(state: WordBombState, botId: string): WordBombAction | null {
+  if (state.winnerId) return null;
+  const active = state.players[state.currentTurnIndex];
+  if (!active || active.id !== botId) return null;
+
+  const used = new Set(state.usedWords);
+  const req = state.requiredLetter.toLowerCase();
+
+  let pool: string[] = [];
+  if (state.config.mode === 'substring') {
+    pool = Array.from(COMMON_WORDS_SET).filter((w) => w.includes(req) && !used.has(w));
+  } else if (state.config.mode === 'atlas-bomb') {
+    pool = ATLAS_PLACES.filter((p) => p.startsWith(req) && !used.has(p));
+  } else {
+    // npat-category: pick from common words + atlas places starting with req
+    pool = [
+      ...Array.from(COMMON_WORDS_SET),
+      ...ATLAS_PLACES,
+    ].filter((w) => w.startsWith(req) && !used.has(w));
+  }
+
+  if (pool.length === 0) return { type: 'BOOM' };
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  return { type: 'SUBMIT', word: pick };
 }
 

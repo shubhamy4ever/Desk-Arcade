@@ -13,11 +13,11 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, plugin, onClose })
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-3xl border border-slate-700/80 bg-[#101520]/95 p-5 shadow-2xl space-y-4"
+        className="w-full max-w-md rounded-3xl border border-slate-700/80 bg-[#101520] p-5 shadow-2xl space-y-4 animate-pop-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

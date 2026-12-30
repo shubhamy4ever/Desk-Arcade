@@ -27,6 +27,10 @@ import { explodingKittensPlugin } from './exploding-kittens';
 import { skullAndRosesPlugin } from './skull-and-roses';
 import { jengaPlugin } from './jenga';
 import { tacoCatPlugin } from './taco-cat';
+import { coupPlugin } from './coup';
+import { loveLetterPlugin } from './love-letter';
+import { liarsDicePlugin } from './liars-dice';
+import { hideAndSeekPlugin } from './hide-and-seek';
 // Wave 3 — Simultaneous Reveal Engine (#21–#24)
 import { handCricketPlugin } from './hand-cricket';
 import { trumpCardsPlugin } from './trump-cards';
@@ -66,8 +70,8 @@ import { twoTruthsLiePlugin } from './two-truths-lie';
 import { antakshariHelperPlugin } from './antakshari-helper';
 
 /**
- * Modular Game Plugin Registry — ALL 57 GAMES REGISTERED!
- * (2 core: Chain Reaction & Bluff + 51 across Waves 1–8 + Exploding Kittens, Skull & Roses, Jenga, Taco Cat Goat Cheese Pizza)
+ * Modular Game Plugin Registry — ALL 61 GAMES REGISTERED!
+ * (2 core + 51 Waves 1–8 + Exploding Kittens, Skull & Roses, Jenga, Taco Cat, Coup, Love Letter, Liar's Dice, Neon Hide & Seek)
  */
 export const GAME_PLUGINS: GamePlugin[] = [
   chainReactionPlugin,
@@ -98,6 +102,10 @@ export const GAME_PLUGINS: GamePlugin[] = [
   skullAndRosesPlugin,
   jengaPlugin,
   tacoCatPlugin,
+  coupPlugin,
+  loveLetterPlugin,
+  liarsDicePlugin,
+  hideAndSeekPlugin,
   // Wave 3 — Simultaneous Reveal Engine (#21–#24)
   handCricketPlugin,
   trumpCardsPlugin,

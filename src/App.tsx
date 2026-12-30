@@ -97,21 +97,29 @@ export const App: React.FC = () => {
     );
   };
 
+  const sceneKey = !arcade.roomView || arcade.role === 'none'
+    ? 'home'
+    : arcade.roomView.phase === 'playing'
+      ? `playing_${arcade.roomView.activeGame?.gameId ?? 'none'}`
+      : arcade.roomView.phase;
+
   return (
-    <div className="min-h-full w-full bg-[#0B0E14] text-slate-100">
+    <div className="min-h-full w-full bg-[#0B0E14] text-slate-100 flex flex-col overflow-x-hidden">
       <BossKeyOverlay
         active={arcade.bossKeyActive}
         onDismiss={() => arcade.setBossKeyActive(false)}
       />
       <ToastBanner toasts={arcade.toasts} />
       {arcade.status === 'reconnecting' && arcade.role !== 'none' && (
-        <div className="fixed bottom-3 inset-x-0 z-50 flex justify-center px-3 pointer-events-none">
-          <div className="rounded-full bg-amber-500/20 border border-amber-400/50 px-3.5 py-1 text-xs font-bold text-amber-200 backdrop-blur-md">
+        <div className="fixed bottom-3 inset-x-0 z-50 flex justify-center px-3 pointer-events-none animate-toast-in">
+          <div className="rounded-full bg-amber-950/95 border border-amber-400/50 px-3.5 py-1 text-xs font-bold text-amber-200 shadow-xl">
             Reconnecting to LAN room...
           </div>
         </div>
       )}
-      {renderContent()}
+      <div key={sceneKey} className="animate-scene-in flex-1 flex flex-col min-h-full">
+        {renderContent()}
+      </div>
     </div>
   );
 };

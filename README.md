@@ -2,7 +2,7 @@
 
 Offline-first LAN multiplayer party game hub built with **Vite + React + TypeScript + Tailwind CSS + Capacitor (Android)**.
 
-**57 games included** (**44 bot-ready 🤖**) — Chain Reaction, Bluff / Cheat, 51 games across Waves 1–8, plus **Exploding Kittens**, **Skull & Roses**, **Jenga Tower**, and **Taco Cat Goat Cheese Pizza**. Zero internet, zero cloud backend, zero external APIs, ₹0 forever.
+**61 games included** (**48+ bot-ready 🤖**) — Chain Reaction, Bluff / Cheat, 51 games across Waves 1–8, plus **Exploding Kittens**, **Skull & Roses**, **Jenga Tower**, **Taco Cat Goat Cheese Pizza**, **Coup**, **Love Letter**, **Liar's Dice**, and **Neon Hide & Seek**. Zero internet, zero cloud backend, zero external APIs, ₹0 forever.
 
 ---
 
@@ -21,9 +21,9 @@ Offline-first LAN multiplayer party game hub built with **Vite + React + TypeScr
 
 ---
 
-## 57 Games by Wave
+## 61 Games by Wave
 - **Core (2):** Chain Reaction, Bluff / Cheat
-- **Bonus Classics (4):** Exploding Kittens, Skull & Roses, Jenga Tower, Taco Cat Goat Cheese Pizza
+- **Bonus Tabletop Classics (8):** Exploding Kittens, Skull & Roses, Jenga Tower, Taco Cat Goat Cheese Pizza, Coup, Love Letter, Liar's Dice, Neon Hide & Seek
 - **Wave 1 — Grid (10):** School Bingo (6 variants + power-ups), Neon Dots & Boxes, Minesweeper Battle, Quoridor, Colour Flood Wars, Ultimate Tic-Tac-Toe, 5×5 Card Chess (Onitama), SOS, Connect 4, Micro-Tactics
 - **Wave 2 — Cards (10):** Bhabhi / Thulla, Joker / Donkey, Least Count, UNO House Rules, Satte Pe Satta, Call Break, Dehla Pakad / Mendikot, Court Piece / Rang, Teen Patti (Virtual Chips Only), Sequence
 - **Wave 3 — Simultaneous Reveal (4):** Hand Cricket, Trump Cards (3 starter packs + custom JSON loader), 3v3 Elemental Battle (18 creatures), Name Place Animal Thing

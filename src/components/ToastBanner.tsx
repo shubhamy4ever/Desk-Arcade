@@ -15,7 +15,7 @@ export const ToastBanner: React.FC<{ toasts: ToastItem[] }> = ({ toasts }) => {
         return (
           <div
             key={t.id}
-            className={`max-w-sm w-full rounded-xl border px-3.5 py-2 text-xs font-semibold text-center shadow-2xl backdrop-blur-md ${cls}`}
+            className={`max-w-sm w-full rounded-xl border px-3.5 py-2 text-xs font-semibold text-center shadow-2xl animate-toast-in ${cls}`}
           >
             {t.message}
           </div>

@@ -49,7 +49,9 @@ export default defineConfig({
             id.includes('/src/games/teen-patti') ||
             id.includes('/src/games/sequence') ||
             id.includes('/src/games/exploding-kittens') ||
-            id.includes('/src/games/skull-and-roses')
+            id.includes('/src/games/skull-and-roses') ||
+            id.includes('/src/games/coup') ||
+            id.includes('/src/games/love-letter')
           ) {
             return 'games-cards';
           }

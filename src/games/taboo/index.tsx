@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { TABOO_PACKS } from '../../data/party-packs/partyPacks';
 import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
@@ -36,6 +36,20 @@ const TabooBoard: React.FC<GameBoardProps<ReturnType<typeof projectTaboo>, Taboo
   const me = view.players.find((p) => p.id === myPlayerId);
   const isOpponent = Boolean(me && me.team !== view.giverTeam);
 
+  useEffect(() => {
+    if (!isOpponent) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        dispatch({ type: 'BUZZ' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpponent, dispatch]);
+
   return (
     <div className="flex flex-1 flex-col gap-3 w-full max-w-md mx-auto px-3 pb-4">
       <div className="flex gap-2 text-xs font-bold justify-center">
@@ -44,11 +58,11 @@ const TabooBoard: React.FC<GameBoardProps<ReturnType<typeof projectTaboo>, Taboo
       </div>
 
       {view.canSeeCard && view.currentCard ? (
-        <div className="glass-panel rounded-3xl p-4 border border-rose-500/40 text-center space-y-2">
-          <div className="text-2xl font-black text-white">{view.currentCard.word}</div>
+        <div className="glass-panel rounded-3xl p-5 border-2 border-rose-500/50 text-center space-y-3">
+          <div className="text-3xl font-black text-white uppercase tracking-wide">{view.currentCard.word}</div>
           <div className="flex flex-wrap justify-center gap-1.5">
             {view.currentCard.forbidden.map((f) => (
-              <span key={f} className="rounded-lg bg-rose-500/20 border border-rose-500/40 px-2 py-0.5 text-xs font-bold text-rose-200">{f}</span>
+              <span key={f} className="rounded-xl bg-rose-500/20 border border-rose-500/50 px-2.5 py-1 text-xs font-black text-rose-200">{f}</span>
             ))}
           </div>
         </div>
@@ -72,7 +86,9 @@ const TabooBoard: React.FC<GameBoardProps<ReturnType<typeof projectTaboo>, Taboo
 
       <div className="flex gap-2">
         {isOpponent && (
-          <button type="button" onClick={() => dispatch({ type: 'BUZZ' })} className="flex-1 rounded-xl bg-rose-600 py-3 text-sm font-black text-white cursor-pointer">🚨 BUZZ! (−1)</button>
+          <button type="button" onClick={() => dispatch({ type: 'BUZZ' })} className="flex-1 rounded-xl bg-rose-600 hover:bg-rose-500 py-3 text-sm font-black text-white cursor-pointer">
+            🚨 BUZZ! (−1) <kbd className="hidden sm:inline-block ml-1 rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
+          </button>
         )}
         <button type="button" onClick={() => dispatch({ type: 'GOT_IT' })} className="flex-1 rounded-xl bg-emerald-400 py-3 text-sm font-black text-slate-950 cursor-pointer">Got It (+1)</button>
         <button type="button" onClick={() => dispatch({ type: 'PASS' })} className="rounded-xl border border-slate-600 bg-slate-800 px-4 py-3 text-sm font-bold text-slate-200 cursor-pointer">Pass</button>

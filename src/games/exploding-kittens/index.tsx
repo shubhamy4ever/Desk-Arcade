@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
   DEFAULT_EK_CONFIG,
@@ -96,6 +96,30 @@ const EkBoard: React.FC<GameBoardProps<EkPublicView, EkAction>> = ({
     selectedCards[0].kind === selectedCards[1].kind &&
     EK_CARD_META[selectedCards[0].kind].isCat &&
     aliveTargets.length > 0;
+
+  // Keyboard shortcuts: Space/Enter = Draw on turn, N = Nope!, P = Pass Nope
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (view.phase === 'nope-window' && view.canINope && !view.haveIPassedNope) {
+        if (e.key.toLowerCase() === 'n' || e.code === 'Space') {
+          e.preventDefault();
+          dispatch({ type: 'NOPE' });
+        } else if (e.key.toLowerCase() === 'p') {
+          e.preventDefault();
+          dispatch({ type: 'PASS_NOPE' });
+        }
+        return;
+      }
+      if ((e.code === 'Space' || e.code === 'Enter') && isMyTurn) {
+        e.preventDefault();
+        dispatch({ type: 'DRAW' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dispatch, isMyTurn, view.phase, view.canINope, view.haveIPassedNope]);
 
   const handleCardTap = (card: EkCard) => {
     // If giving a Favor card
@@ -303,27 +327,28 @@ const EkBoard: React.FC<GameBoardProps<EkPublicView, EkAction>> = ({
 
       {/* Nope Window Prompt */}
       {view.phase === 'nope-window' && view.pendingAction && (
-        <div className="rounded-2xl border border-rose-400/60 bg-rose-500/15 p-3 space-y-2 text-center">
-          <div className="text-xs font-bold text-rose-100">
+        <div className="rounded-3xl border-2 border-rose-400 bg-rose-500/20 shadow-[0_0_28px_rgba(244,63,94,0.3)] p-3.5 space-y-2.5 text-center">
+          <div className="text-base font-black text-white">
             {view.pendingAction.isCanceled
-              ? `Canceled: ${view.pendingAction.label}`
-              : `Pending: ${view.pendingAction.label}`}
+              ? `CANCELED: ${view.pendingAction.label}`
+              : `PLAYED: ${view.pendingAction.label}`}
           </div>
           {view.canINope && !view.haveIPassedNope ? (
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => dispatch({ type: 'NOPE' })}
-                className="flex-1 rounded-xl bg-rose-500 hover:bg-rose-400 py-2.5 text-xs font-black text-white cursor-pointer"
+                className="flex-1 rounded-xl bg-rose-500 hover:bg-rose-400 py-3 text-sm font-black text-white cursor-pointer flex items-center justify-center gap-1.5"
               >
-                🛑 {view.pendingAction.isCanceled ? 'YUP! (Counter-Nope)' : 'NOPE!'}
+                <span>🛑 {view.pendingAction.isCanceled ? 'YUP!' : 'NOPE!'}</span>
+                <kbd className="hidden sm:inline-block rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
               </button>
               <button
                 type="button"
                 onClick={() => dispatch({ type: 'PASS_NOPE' })}
-                className="flex-1 rounded-xl border border-slate-600 bg-slate-800 py-2.5 text-xs font-bold text-slate-200 cursor-pointer"
+                className="flex-1 rounded-xl border border-slate-600 bg-slate-800 py-3 text-sm font-bold text-slate-200 cursor-pointer"
               >
-                Allow / Pass
+                Allow [P]
               </button>
             </div>
           ) : (

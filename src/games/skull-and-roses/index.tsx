@@ -31,17 +31,26 @@ const SkullBoard: React.FC<GameBoardProps<SkullPublicView, SkullAction>> = ({
 
   return (
     <div className="flex flex-1 flex-col gap-3 w-full max-w-lg mx-auto px-3 pb-4 overflow-y-auto">
-      <div className="glass-panel rounded-2xl px-3.5 py-2 text-center text-xs font-bold text-rose-200 border border-rose-500/25">
-        {view.lastBanner}
-      </div>
-
-      {/* Round / Bid Bar */}
-      <div className="flex items-center justify-between text-[11px] px-1 text-slate-400 font-mono">
-        <span>Round {view.round} · First to 2 pts</span>
-        <span>
-          {view.highestBid > 0 ? `Bid: ${view.highestBid}/${view.totalPlaced}` : `Placed: ${view.totalPlaced}`}
-          {view.phase === 'flipping' ? ` · Flipped: ${view.flippedRoses}/${view.highestBid}` : ''}
-        </span>
+      {/* BIG Priority Bid / Round Status */}
+      <div className="glass-panel rounded-3xl p-3 flex items-center justify-between gap-3 border border-amber-400/35">
+        <div className="text-left">
+          <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+            Round {view.round} · First to 2 pts
+          </div>
+          <div className="text-xs font-semibold text-rose-200">{view.lastBanner}</div>
+        </div>
+        <div className="text-center rounded-2xl bg-amber-500/15 border border-amber-400/60 px-3 py-1.5 shrink-0">
+          <div className="text-[9px] uppercase font-bold tracking-wider text-amber-300 leading-none">
+            {view.phase === 'flipping' ? 'Flipped' : 'Bid'}
+          </div>
+          <div className="text-2xl font-black font-mono text-white leading-tight">
+            {view.phase === 'flipping'
+              ? `${view.flippedRoses}/${view.highestBid}`
+              : view.highestBid > 0
+                ? `${view.highestBid}/${view.totalPlaced}`
+                : `${view.totalPlaced}`}
+          </div>
+        </div>
       </div>
 
       {/* Players / Coaster Mats */}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
   DEFAULT_ANTAKSHARI_CONFIG,
@@ -25,13 +25,28 @@ const AntSettings: React.FC<GameSettingsProps<AntakshariConfig>> = ({ config, on
 const AntBoard: React.FC<GameBoardProps<AntakshariState, AntakshariAction>> = ({ view, isHost, dispatch }) => {
   const [song, setSong] = useState('');
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        dispatch({ type: 'SPIN' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dispatch]);
+
   return (
     <div className="flex flex-1 flex-col gap-3 w-full max-w-md mx-auto px-3 pb-4">
-      <div className="glass-panel rounded-3xl p-5 text-center space-y-2">
-        <div className="text-[11px] uppercase tracking-wider text-slate-400">Starting Letter</div>
-        <div className="text-6xl font-black text-amber-300">{view.currentLetter}</div>
-        <button type="button" onClick={() => dispatch({ type: 'SPIN' })} className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-1.5 text-xs font-bold text-amber-200 cursor-pointer">
-          🎡 Spin New Letter
+      <div className="glass-panel rounded-3xl p-6 text-center space-y-2 border border-amber-400/35">
+        <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Starting Letter</div>
+        <div className="text-7xl font-black text-amber-300 leading-none drop-shadow-[0_0_24px_rgba(251,191,36,0.45)]">
+          {view.currentLetter}
+        </div>
+        <button type="button" onClick={() => dispatch({ type: 'SPIN' })} className="rounded-xl border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 px-4 py-2 text-xs font-bold text-amber-200 cursor-pointer">
+          🎡 Spin New Letter <kbd className="hidden sm:inline-block ml-1 rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
         </button>
       </div>
 

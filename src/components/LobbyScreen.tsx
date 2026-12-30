@@ -506,7 +506,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search 57 games (e.g. bingo, bluff, jenga, ludo)..."
+            placeholder="Search 61 games (e.g. hide, coup, bingo, bluff, jenga)..."
             className="w-full rounded-xl bg-slate-950/70 border border-slate-800 focus:border-cyan-400/70 focus:outline-none pl-9 pr-8 py-2 text-xs text-white placeholder:text-slate-600"
           />
           {searchQuery && (
