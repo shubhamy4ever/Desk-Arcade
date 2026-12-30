@@ -21,6 +21,11 @@ export interface CarromCoin {
   pocketed: boolean;
 }
 
+export interface CarromKeyframe {
+  striker: { x: number; y: number; visible: boolean };
+  coins: Record<string, { x: number; y: number; pocketed: boolean }>;
+}
+
 export interface CarromState {
   players: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; score: number }>;
   coins: CarromCoin[];
@@ -28,6 +33,8 @@ export interface CarromState {
   strikerX: number; // 70..290 along active baseline
   queenPocketedByTeam: 0 | 1 | null;
   queenCovered: boolean;
+  lastFrames: CarromKeyframe[];
+  lastShotSeq: number;
   lastBanner: string | null;
   winnerId: string | null;
   seq: number;
@@ -80,6 +87,8 @@ export function createInitialCarromState(roomPlayers: RoomPlayer[]): CarromState
     strikerX: CARROM_SIZE / 2,
     queenPocketedByTeam: null,
     queenCovered: false,
+    lastFrames: [],
+    lastShotSeq: 0,
     lastBanner: 'Slide striker & aim for the pockets!',
     winnerId: null,
     seq: 0,
@@ -139,6 +148,27 @@ export function reduceCarrom(
   const pocketedIds = new Set<string>();
   let strikerFoul = false;
 
+  const snapFrame = (): CarromKeyframe => {
+    const coinsSnap: Record<string, { x: number; y: number; pocketed: boolean }> = {};
+    for (const { coin, body } of coinBodies) {
+      coinsSnap[coin.id] = {
+        x: Math.round(body.position.x * 10) / 10,
+        y: Math.round(body.position.y * 10) / 10,
+        pocketed: pocketedIds.has(coin.id),
+      };
+    }
+    return {
+      striker: {
+        x: Math.round(striker.position.x * 10) / 10,
+        y: Math.round(striker.position.y * 10) / 10,
+        visible: !strikerFoul,
+      },
+      coins: coinsSnap,
+    };
+  };
+
+  const lastFrames: CarromKeyframe[] = [snapFrame()];
+
   for (let t = 0; t < 220; t++) {
     Matter.Engine.update(engine, 1000 / 60);
     for (const { coin, body } of coinBodies) {
@@ -154,11 +184,17 @@ export function reduceCarrom(
     ) {
       strikerFoul = true;
     }
+    if (t % 2 === 1) {
+      lastFrames.push(snapFrame());
+    }
     const maxV = Math.max(
       Math.hypot(striker.velocity.x, striker.velocity.y),
       ...coinBodies.filter((x) => !pocketedIds.has(x.coin.id)).map((x) => Math.hypot(x.body.velocity.x, x.body.velocity.y))
     );
-    if (maxV < 0.12 && t > 10) break;
+    if (maxV < 0.12 && t > 10) {
+      lastFrames.push(snapFrame());
+      break;
+    }
   }
 
   let scored = 0;
@@ -193,6 +229,7 @@ export function reduceCarrom(
   const winnerId = allDone ? [...players].sort((a, b) => b.score - a.score)[0]?.id ?? null : null;
   const extraTurn = scored > 0 && !strikerFoul;
 
+  const nextSeq = state.seq + 1;
   return {
     state: {
       ...state,
@@ -201,13 +238,15 @@ export function reduceCarrom(
       queenPocketedByTeam,
       queenCovered,
       currentTurnIndex: winnerId || extraTurn ? pIdx : (pIdx + 1) % players.length,
+      lastFrames,
+      lastShotSeq: nextSeq,
       lastBanner: strikerFoul
         ? `${active.nickname} fouled the striker (−1 pt)!`
         : scored > 0
           ? `${active.nickname} scored +${scored} pts! (Extra turn)`
           : `${active.nickname} shot — next turn.`,
       winnerId,
-      seq: state.seq + 1,
+      seq: nextSeq,
     },
   };
 }

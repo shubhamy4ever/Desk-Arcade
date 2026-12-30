@@ -23,6 +23,7 @@ describe('Wave 5 2D Physics Engine (#30-#32)', () => {
     const after = reducePenFight(s, { type: 'FLICK', dx: 0, dy: -0.9 }, 'p1');
     expect(after.error).toBeUndefined();
     expect(after.state.pens[0].y).toBeLessThan(s.pens[0].y);
+    expect(after.state.lastFrames.length).toBeGreaterThan(2);
     expect(after.state.currentTurnIndex).toBe(1);
   });
 
@@ -31,6 +32,7 @@ describe('Wave 5 2D Physics Engine (#30-#32)', () => {
     s = reduceCarrom(s, { type: 'SLIDE_STRIKER', x: 180 }, 'p1').state;
     const after = reduceCarrom(s, { type: 'SHOOT', dx: 0, dy: -0.95 }, 'p1');
     expect(after.error).toBeUndefined();
+    expect(after.state.lastFrames.length).toBeGreaterThan(2);
     expect(after.state.coins.some((c, i) => c.x !== s.coins[i].x || c.y !== s.coins[i].y || c.pocketed)).toBe(true);
   });
 

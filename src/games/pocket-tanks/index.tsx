@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { GameBoardProps, GamePlugin } from '../types';
 import {
   TANK_H,
@@ -21,6 +21,48 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
   const [angle, setAngle] = useState(view.currentTurnIndex === 0 ? 45 : 135);
   const [power, setPower] = useState(65);
   const [weapon, setWeapon] = useState<TankWeapon>('standard');
+  const shellRef = useRef<SVGCircleElement | null>(null);
+  const blastRef = useRef<SVGCircleElement | null>(null);
+  const lastSeqRef = useRef<number>(view.seq);
+
+  // Smooth 60fps shell flight & explosion burst animation via SVG refs
+  useEffect(() => {
+    const arc = view.lastArc;
+    if (!arc || arc.length < 2 || view.seq === lastSeqRef.current) return;
+    lastSeqRef.current = view.seq;
+    const duration = Math.min(900, Math.max(360, arc.length * 18));
+    const start = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      if (t < 0.8) {
+        const p = t / 0.8;
+        const idx = p * (arc.length - 1);
+        const i0 = Math.floor(idx);
+        const i1 = Math.min(arc.length - 1, i0 + 1);
+        const a = idx - i0;
+        const x = arc[i0].x + (arc[i1].x - arc[i0].x) * a;
+        const y = arc[i0].y + (arc[i1].y - arc[i0].y) * a;
+        shellRef.current?.setAttribute('cx', String(x));
+        shellRef.current?.setAttribute('cy', String(y));
+        shellRef.current?.setAttribute('opacity', '1');
+        blastRef.current?.setAttribute('opacity', '0');
+      } else {
+        const end = arc[arc.length - 1];
+        const bp = (t - 0.8) / 0.2;
+        shellRef.current?.setAttribute('opacity', '0');
+        blastRef.current?.setAttribute('cx', String(end.x));
+        blastRef.current?.setAttribute('cy', String(end.y));
+        blastRef.current?.setAttribute('r', String(6 + bp * 32));
+        blastRef.current?.setAttribute('opacity', String(1 - bp));
+      }
+      if (t < 1) rafId = requestAnimationFrame(tick);
+      else blastRef.current?.setAttribute('opacity', '0');
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [view.seq, view.lastArc]);
 
   const step = TANK_W / (view.heights.length - 1);
   const polyPoints = [
@@ -69,8 +111,11 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
               stroke="#FBBF24"
               strokeWidth={2}
               strokeDasharray="4 3"
+              opacity={0.55}
             />
           )}
+          <circle ref={shellRef} r={4.5} fill="#FEF08A" opacity={0} />
+          <circle ref={blastRef} r={10} fill="none" stroke="#FB7185" strokeWidth={4} opacity={0} />
           {view.players.map((p) => {
             const gy = getGroundY(p.x);
             return (

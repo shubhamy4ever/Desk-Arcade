@@ -722,15 +722,21 @@ export function useDeskArcade() {
     return () => clearInterval(id);
   }, [role, applyHostAction]);
 
-  // Host local AI bot runner (respects botDifficulty pacing + supports turn-based AND simultaneous games)
+  // Host local AI bot runner (respects botDifficulty pacing + physics replay cooldown + simultaneous games)
   const botDifficulty = roomView?.botDifficulty ?? 'normal';
+  const lastBotMoveAtRef = useRef<number>(0);
   useEffect(() => {
     if (role !== 'host') return;
     const intervalMs = botDifficulty === 'smart' ? 550 : botDifficulty === 'chill' ? 1450 : 900;
     const id = setInterval(() => {
       const current = hostStateRef.current;
       if (!current || current.phase !== 'playing' || !current.activeGame) return;
-      const plugin = GAME_PLUGIN_MAP.get(current.activeGame.gameId);
+      const gameId = current.activeGame.gameId;
+      // Let physics replays (Pen Fight, Carrom, Pocket Tanks) finish gliding before next bot shot
+      if (gameId === 'pen-fight' || gameId === 'carrom' || gameId === 'pocket-tanks') {
+        if (Date.now() - lastBotMoveAtRef.current < 1900) return;
+      }
+      const plugin = GAME_PLUGIN_MAP.get(gameId);
       const getMove = plugin?.getBotMove ?? plugin?.getAutoMove;
       if (!plugin || !getMove) return;
 
@@ -743,6 +749,7 @@ export function useDeskArcade() {
         if (!player?.isBot) return;
         const move = getMove(current.activeGame.state, player.playerId);
         if (move) {
+          lastBotMoveAtRef.current = Date.now();
           applyHostAction({ type: 'GAME_ACTION', playerId: player.playerId, action: move });
         }
         return;

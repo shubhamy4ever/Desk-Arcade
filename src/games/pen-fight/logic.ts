@@ -26,10 +26,18 @@ export interface PenStateBody {
   offDesk: boolean;
 }
 
+export interface PenKeyframe {
+  x: number;
+  y: number;
+  angle: number;
+}
+
 export interface PenFightState {
   pens: PenStateBody[];
   currentTurnIndex: number;
   lastBanner: string | null;
+  lastFrames: PenKeyframe[][]; // [frameIdx][penIdx] sampled every 2 ticks (~30Hz, interpolated to 60+fps)
+  lastShotSeq: number;
   winnerId: string | null;
   seq: number;
 }
@@ -67,6 +75,8 @@ export function createInitialPenFightState(roomPlayers: RoomPlayer[]): PenFightS
     ],
     currentTurnIndex: 0,
     lastBanner: 'Flick your pen to knock the rival off the desk!',
+    lastFrames: [],
+    lastShotSeq: 0,
     winnerId: null,
     seq: 0,
   };
@@ -115,12 +125,38 @@ export function reducePenFight(
   Matter.Body.setVelocity(bodies[pIdx], { x: nx * speed, y: ny * speed });
   Matter.Body.setAngularVelocity(bodies[pIdx], (nx - ny) * 0.14);
 
+  const lastFrames: PenKeyframe[][] = [
+    bodies.map((b) => ({
+      x: Math.round(b.position.x * 10) / 10,
+      y: Math.round(b.position.y * 10) / 10,
+      angle: Math.round(b.angle * 1000) / 1000,
+    })),
+  ];
+
   for (let t = 0; t < 180; t++) {
     Matter.Engine.update(engine, 1000 / 60);
+    if (t % 2 === 1) {
+      lastFrames.push(
+        bodies.map((b) => ({
+          x: Math.round(b.position.x * 10) / 10,
+          y: Math.round(b.position.y * 10) / 10,
+          angle: Math.round(b.angle * 1000) / 1000,
+        }))
+      );
+    }
     const maxV = Math.max(
       ...bodies.map((b) => Math.hypot(b.velocity.x, b.velocity.y))
     );
-    if (maxV < 0.15 && t > 16) break;
+    if (maxV < 0.15 && t > 16) {
+      lastFrames.push(
+        bodies.map((b) => ({
+          x: Math.round(b.position.x * 10) / 10,
+          y: Math.round(b.position.y * 10) / 10,
+          angle: Math.round(b.angle * 1000) / 1000,
+        }))
+      );
+      break;
+    }
   }
 
   const pens = state.pens.map((p, i) => {
@@ -143,14 +179,17 @@ export function reducePenFight(
     banner = 'Double knockout — attacker wins!';
   }
 
+  const nextSeq = state.seq + 1;
   return {
     state: {
       ...state,
       pens,
       currentTurnIndex: winnerId ? pIdx : 1 - pIdx,
       lastBanner: banner,
+      lastFrames,
+      lastShotSeq: nextSeq,
       winnerId,
-      seq: state.seq + 1,
+      seq: nextSeq,
     },
   };
 }
