@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Desk Arcade</string>
+    <string name="title_activity_main">Desk Arcade</string>
+    <string name="package_name">com.deskarcade.app</string>
+    <string name="custom_url_scheme">com.deskarcade.app</string>
+</resources>

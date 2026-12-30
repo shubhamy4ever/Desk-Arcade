@@ -1,0 +1,984 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createHostRoom,
+  createReactionEvent,
+  hostReduce,
+  projectStateForPlayer,
+  type HostRoomState,
+} from '../engine/hostEngine';
+import { GAME_PLUGIN_MAP, GAME_PLUGINS } from '../games/registry';
+import type {
+  BotDifficulty,
+  ClientMessage,
+  HostMessage,
+  PlayerProfile,
+  ReactionEvent,
+  RoomPublicView,
+  ServerInfo,
+  TurnTimerOption,
+} from '../types/protocol';
+import {
+  loadFavoriteGames,
+  loadLastRoom,
+  loadOrCreateProfile,
+  loadPreferences,
+  loadRecentGames,
+  recordRecentGame,
+  saveFavoriteGames,
+  saveLastRoom,
+  savePreferences,
+  saveProfile,
+  triggerHaptic,
+  type SavedRoomTarget,
+  type UserPreferences,
+} from './storage';
+import { playSound } from '../utils/sound';
+import { DeskArcadeTransport } from './transport';
+
+export type ConnectionRole = 'none' | 'host' | 'guest';
+export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
+
+export interface ToastItem {
+  id: string;
+  message: string;
+  tone: 'info' | 'error' | 'success';
+}
+
+export function useDeskArcade() {
+  const [profile, setProfileState] = useState<PlayerProfile>(() => loadOrCreateProfile());
+  const [prefs, setPrefsState] = useState<UserPreferences>(() => loadPreferences());
+  const [lastRoom, setLastRoom] = useState<SavedRoomTarget | null>(() => loadLastRoom());
+  const [role, setRole] = useState<ConnectionRole>('none');
+  const [isSolo, setIsSolo] = useState(false);
+  const [isPassAndPlay, setIsPassAndPlay] = useState(false);
+  const [status, setStatus] = useState<ConnectionStatus>('idle');
+  const [favorites, setFavorites] = useState<string[]>(() => loadFavoriteGames());
+  const [recents, setRecents] = useState<string[]>(() => loadRecentGames());
+  const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
+  const [roomView, setRoomView] = useState<RoomPublicView | null>(null);
+  const [syncedPlayerId, setSyncedPlayerId] = useState<string | null>(null);
+  const [reactions, setReactions] = useState<ReactionEvent[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [bossKeyActive, setBossKeyActive] = useState(false);
+
+  const hostStateRef = useRef<HostRoomState | null>(null);
+  const transportRef = useRef<DeskArcadeTransport | null>(null);
+  const profileRef = useRef<PlayerProfile>(profile);
+  const roleRef = useRef<ConnectionRole>(role);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
+  useEffect(() => {
+    roleRef.current = role;
+  }, [role]);
+
+  const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'info') => {
+    const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
+  const pushReaction = useCallback((reaction: ReactionEvent) => {
+    setReactions((prev) => [...prev.slice(-12), reaction]);
+    setTimeout(() => {
+      setReactions((prev) => prev.filter((r) => r.id !== reaction.id));
+    }, 2400);
+  }, []);
+
+  const isPassAndPlayRef = useRef(isPassAndPlay);
+  useEffect(() => {
+    isPassAndPlayRef.current = isPassAndPlay;
+  }, [isPassAndPlay]);
+
+  const broadcastProjectedStates = useCallback((state: HostRoomState) => {
+    // 1) Update Host's own projected view locally (or active human turn owner in Pass & Play)
+    let viewPlayerId = state.hostPlayerId;
+    if (isPassAndPlayRef.current && state.phase === 'playing' && state.activeGame?.turnOwnerId) {
+      const owner = state.players.find((p) => p.playerId === state.activeGame?.turnOwnerId);
+      if (owner && !owner.isBot) {
+        viewPlayerId = owner.playerId;
+      }
+    }
+    const hostView = projectStateForPlayer(state, viewPlayerId, GAME_PLUGIN_MAP);
+    setSyncedPlayerId(viewPlayerId);
+    setRoomView(hostView);
+
+    // 2) Send strictly per-player projected state to every connected guest
+    const transport = transportRef.current;
+    if (!transport) return;
+    for (const [connectionId, playerId] of Object.entries(state.connectionToPlayerId)) {
+      const guestView = projectStateForPlayer(state, playerId, GAME_PLUGIN_MAP);
+      transport.sendFromHost(connectionId, {
+        type: 'SYNC_STATE',
+        room: guestView,
+        youPlayerId: playerId,
+      });
+    }
+  }, []);
+
+  const applyHostAction = useCallback(
+    (action: Parameters<typeof hostReduce>[1], notifyConnectionId?: string) => {
+      const current = hostStateRef.current;
+      if (!current) return false;
+      const result = hostReduce(current, action, GAME_PLUGIN_MAP);
+      if (result.error) {
+        if (notifyConnectionId) {
+          transportRef.current?.sendFromHost(notifyConnectionId, {
+            type: 'ERROR',
+            message: result.error,
+          });
+        } else {
+          pushToast(result.error, 'error');
+        }
+        return false;
+      }
+      const prevWinner = current.activeGame?.winnerId ?? null;
+      const prevTurn = current.activeGame?.turnOwnerId ?? null;
+      const prevLogLen = current.activeGame?.log.length ?? 0;
+      hostStateRef.current = result.state;
+      broadcastProjectedStates(result.state);
+
+      // Optional opt-in sound & haptics feedback
+      if (result.state.activeGame) {
+        const nextWinner = result.state.activeGame.winnerId;
+        const nextTurn = result.state.activeGame.turnOwnerId;
+        const logs = result.state.activeGame.log;
+        if (!prevWinner && nextWinner) {
+          playSound('win');
+          triggerHaptic([40, 60, 40]);
+        } else if (logs.length > prevLogLen) {
+          const newest = logs[logs.length - 1];
+          if (newest.tone === 'danger') {
+            playSound('boom');
+            triggerHaptic(70);
+          } else if (newest.tone === 'warning') {
+            playSound('alert');
+            triggerHaptic(35);
+          } else if (nextTurn !== prevTurn && nextTurn === profileRef.current.playerId) {
+            playSound('turn');
+            triggerHaptic(18);
+          } else {
+            playSound('pop');
+          }
+        }
+      }
+      return true;
+    },
+    [broadcastProjectedStates, pushToast]
+  );
+
+  const handleGuestMessageOnHost = useCallback(
+    (connectionId: string, msg: ClientMessage) => {
+      const current = hostStateRef.current;
+      if (!current || !msg || typeof msg !== 'object') return;
+
+      switch (msg.type) {
+        case 'JOIN':
+          applyHostAction(
+            { type: 'PLAYER_JOIN', connectionId, profile: msg.profile },
+            connectionId
+          );
+          break;
+        case 'UPDATE_PROFILE': {
+          const playerId = current.connectionToPlayerId[connectionId];
+          if (playerId) {
+            applyHostAction(
+              { type: 'PLAYER_UPDATE_PROFILE', playerId, profile: msg.profile },
+              connectionId
+            );
+          }
+          break;
+        }
+        case 'GAME_ACTION': {
+          const playerId = current.connectionToPlayerId[connectionId];
+          if (playerId) {
+            applyHostAction(
+              { type: 'GAME_ACTION', playerId, action: msg.action },
+              connectionId
+            );
+          }
+          break;
+        }
+        case 'REACTION': {
+          const playerId = current.connectionToPlayerId[connectionId];
+          if (playerId) {
+            const reaction = createReactionEvent(current, playerId, msg.emoji);
+            if (reaction) {
+              pushReaction(reaction);
+              transportRef.current?.sendFromHost('ALL', { type: 'REACTION', reaction });
+            }
+          }
+          break;
+        }
+        case 'CHAT': {
+          const playerId = current.connectionToPlayerId[connectionId];
+          if (playerId) {
+            applyHostAction(
+              { type: 'SEND_CHAT', playerId, text: msg.text, isPing: msg.isPing },
+              connectionId
+            );
+          }
+          break;
+        }
+        case 'LEAVE': {
+          const playerId = current.connectionToPlayerId[connectionId];
+          if (playerId) {
+            applyHostAction({ type: 'PLAYER_LEAVE', playerId }, connectionId);
+          }
+          break;
+        }
+        case 'PING':
+          transportRef.current?.sendFromHost(connectionId, { type: 'PONG', ts: msg.ts });
+          break;
+      }
+    },
+    [applyHostAction, pushReaction]
+  );
+
+  const handleHostMessageOnGuest = useCallback(
+    (msg: HostMessage) => {
+      if (!msg || typeof msg !== 'object') return;
+      switch (msg.type) {
+        case 'SYNC_STATE':
+          setSyncedPlayerId(msg.youPlayerId);
+          setRoomView(msg.room);
+          setStatus('connected');
+          break;
+        case 'REACTION':
+          pushReaction(msg.reaction);
+          break;
+        case 'ERROR':
+          pushToast(msg.message, 'error');
+          break;
+        case 'KICKED':
+          pushToast(msg.reason || 'Removed by host.', 'error');
+          transportRef.current?.disconnect(false);
+          setRole('none');
+          setStatus('idle');
+          setRoomView(null);
+          break;
+      }
+    },
+    [pushReaction, pushToast]
+  );
+
+  const ensureTransport = useCallback(() => {
+    const callbacks = {
+      onOpen: (openRole: 'host' | 'guest') => {
+        setStatus('connected');
+        if (openRole === 'guest') {
+          transportRef.current?.sendToHost({
+            type: 'JOIN',
+            profile: profileRef.current,
+          });
+        } else if (hostStateRef.current) {
+          broadcastProjectedStates(hostStateRef.current);
+        }
+      },
+      onClose: () => {
+        if (roleRef.current !== 'none') {
+          setStatus('reconnecting');
+        }
+      },
+      onError: (message: string) => {
+        pushToast(message, 'error');
+      },
+      onServerInfo: (info: ServerInfo) => {
+        setServerInfo(info);
+      },
+      onClientDisconnected: (connectionId: string) => {
+        if (roleRef.current === 'host') {
+          applyHostAction({ type: 'PLAYER_DISCONNECT', connectionId });
+        }
+      },
+      onMessageFromGuest: (connectionId: string, payload: ClientMessage) => {
+        if (roleRef.current === 'host') {
+          handleGuestMessageOnHost(connectionId, payload);
+        }
+      },
+      onMessageFromHost: (payload: HostMessage) => {
+        if (roleRef.current === 'guest') {
+          handleHostMessageOnGuest(payload);
+        }
+      },
+      onHostDisconnected: () => {
+        if (roleRef.current === 'guest') {
+          setStatus('reconnecting');
+          pushToast('Host disconnected. Waiting for host...', 'error');
+        }
+      },
+      onHostReady: () => {
+        if (roleRef.current === 'guest') {
+          setStatus('connected');
+          transportRef.current?.sendToHost({
+            type: 'JOIN',
+            profile: profileRef.current,
+          });
+        }
+      },
+    };
+
+    if (!transportRef.current) {
+      transportRef.current = new DeskArcadeTransport(callbacks);
+    } else {
+      transportRef.current.updateCallbacks(callbacks);
+    }
+    return transportRef.current;
+  }, [
+    applyHostAction,
+    broadcastProjectedStates,
+    handleGuestMessageOnHost,
+    handleHostMessageOnGuest,
+    pushToast,
+  ]);
+
+  // Keep transport callbacks fresh across state updates
+  useEffect(() => {
+    if (transportRef.current) {
+      ensureTransport();
+    }
+  }, [ensureTransport]);
+
+  // Clean unmount
+  useEffect(() => {
+    return () => {
+      transportRef.current?.disconnect(false);
+    };
+  }, []);
+
+  const updateProfile = useCallback(
+    (patch: Partial<PlayerProfile>) => {
+      const next: PlayerProfile = {
+        ...profileRef.current,
+        ...patch,
+      };
+      setProfileState(next);
+      saveProfile(next);
+      if (roleRef.current === 'host' && hostStateRef.current) {
+        applyHostAction({
+          type: 'PLAYER_UPDATE_PROFILE',
+          playerId: next.playerId,
+          profile: next,
+        });
+      } else if (roleRef.current === 'guest') {
+        transportRef.current?.sendToHost({
+          type: 'UPDATE_PROFILE',
+          profile: next,
+        });
+      }
+    },
+    [applyHostAction]
+  );
+
+  const hostRoom = useCallback(
+    async (customProfile?: PlayerProfile) => {
+      const activeProfile = customProfile || profileRef.current;
+      const normalized: PlayerProfile = {
+        ...activeProfile,
+        nickname: activeProfile.nickname.trim().slice(0, 18) || 'Host',
+      };
+      setProfileState(normalized);
+      saveProfile(normalized);
+
+      setStatus('connecting');
+      setRole('host');
+      setIsSolo(false);
+      roleRef.current = 'host';
+
+      const initialRoom = createHostRoom(normalized, GAME_PLUGINS, 'chain-reaction');
+      hostStateRef.current = initialRoom;
+      setRoomView(projectStateForPlayer(initialRoom, normalized.playerId, GAME_PLUGIN_MAP));
+
+      try {
+        const transport = ensureTransport();
+        const info = await transport.startHost();
+        setServerInfo(info);
+        setStatus('connected');
+        pushToast(
+          info.mode === 'android-native'
+            ? `Hosting on ${info.primaryIp}:${info.httpPort}`
+            : `Dev Relay connected (${info.primaryIp}:${info.httpPort})`,
+          'success'
+        );
+      } catch (err) {
+        hostStateRef.current = null;
+        setRoomView(null);
+        setRole('none');
+        roleRef.current = 'none';
+        setStatus('idle');
+        const message = err instanceof Error ? err.message : 'Failed to start host server.';
+        pushToast(message, 'error');
+      }
+    },
+    [ensureTransport, pushToast]
+  );
+
+  const joinRoom = useCallback(
+    async (host: string, httpPort: number, wsPort?: number, customProfile?: PlayerProfile) => {
+      const activeProfile = customProfile || profileRef.current;
+      const normalized: PlayerProfile = {
+        ...activeProfile,
+        nickname: activeProfile.nickname.trim().slice(0, 18) || 'Player',
+      };
+      setProfileState(normalized);
+      saveProfile(normalized);
+
+      setStatus('connecting');
+      setRole('guest');
+      setIsSolo(false);
+      roleRef.current = 'guest';
+
+      try {
+        const transport = ensureTransport();
+        const resolved = await transport.connectGuest(host, httpPort, wsPort);
+        const target: SavedRoomTarget = {
+          host: resolved.host,
+          httpPort: resolved.httpPort,
+          wsPort: resolved.wsPort,
+          savedAt: Date.now(),
+        };
+        saveLastRoom(target);
+        setLastRoom(target);
+      } catch (err) {
+        setRole('none');
+        roleRef.current = 'none';
+        setStatus('idle');
+        const message = err instanceof Error ? err.message : 'Could not join room.';
+        pushToast(message, 'error');
+      }
+    },
+    [ensureTransport, pushToast]
+  );
+
+  const startSoloRoom = useCallback(
+    (customProfile?: PlayerProfile) => {
+      const activeProfile = customProfile || profileRef.current;
+      const normalized: PlayerProfile = {
+        ...activeProfile,
+        nickname: activeProfile.nickname.trim().slice(0, 18) || 'Player',
+      };
+      setProfileState(normalized);
+      saveProfile(normalized);
+
+      const initialRoom = createHostRoom(normalized, GAME_PLUGINS, 'chain-reaction');
+      const withBot = hostReduce(
+        initialRoom,
+        { type: 'ADD_BOT', requesterPlayerId: normalized.playerId },
+        GAME_PLUGIN_MAP
+      ).state;
+
+      hostStateRef.current = withBot;
+      setServerInfo(null);
+      setIsSolo(true);
+      setIsPassAndPlay(false);
+      isPassAndPlayRef.current = false;
+      setRole('host');
+      roleRef.current = 'host';
+      setStatus('connected');
+      setSyncedPlayerId(normalized.playerId);
+      setRoomView(projectStateForPlayer(withBot, normalized.playerId, GAME_PLUGIN_MAP));
+      pushToast('Solo mode ready — add more bots or press Start!', 'success');
+    },
+    [pushToast]
+  );
+
+  const startPassAndPlayRoom = useCallback(
+    (customProfile?: PlayerProfile) => {
+      const activeProfile = customProfile || profileRef.current;
+      const normalized: PlayerProfile = {
+        ...activeProfile,
+        nickname: activeProfile.nickname.trim().slice(0, 18) || 'Player 1',
+      };
+      setProfileState(normalized);
+      saveProfile(normalized);
+
+      const initialRoom = createHostRoom(normalized, GAME_PLUGINS, 'chain-reaction');
+      const withP2 = hostReduce(
+        initialRoom,
+        { type: 'ADD_LOCAL_PLAYER', requesterPlayerId: normalized.playerId, nickname: 'Player 2' },
+        GAME_PLUGIN_MAP
+      ).state;
+
+      hostStateRef.current = withP2;
+      setServerInfo(null);
+      setIsSolo(true);
+      setIsPassAndPlay(true);
+      isPassAndPlayRef.current = true;
+      setRole('host');
+      roleRef.current = 'host';
+      setStatus('connected');
+      setSyncedPlayerId(normalized.playerId);
+      setRoomView(projectStateForPlayer(withP2, normalized.playerId, GAME_PLUGIN_MAP));
+      pushToast('Pass & Play ready — add friends on this phone!', 'success');
+    },
+    [pushToast]
+  );
+
+  const leaveRoom = useCallback(async () => {
+    if (roleRef.current === 'guest') {
+      transportRef.current?.sendToHost({ type: 'LEAVE' });
+    }
+    const stopNative = roleRef.current === 'host' && !isSolo;
+    await transportRef.current?.disconnect(stopNative);
+    hostStateRef.current = null;
+    setRole('none');
+    setIsSolo(false);
+    setIsPassAndPlay(false);
+    isPassAndPlayRef.current = false;
+    roleRef.current = 'none';
+    setStatus('idle');
+    setRoomView(null);
+    setSyncedPlayerId(null);
+    setServerInfo(null);
+  }, [isSolo]);
+
+  const selectGame = useCallback(
+    (gameId: string) => {
+      if (roleRef.current !== 'host') return;
+      applyHostAction({
+        type: 'SELECT_GAME',
+        requesterPlayerId: profileRef.current.playerId,
+        gameId,
+      });
+    },
+    [applyHostAction]
+  );
+
+  const updateGameConfig = useCallback(
+    (gameId: string, config: unknown) => {
+      if (roleRef.current !== 'host') return;
+      applyHostAction({
+        type: 'UPDATE_GAME_CONFIG',
+        requesterPlayerId: profileRef.current.playerId,
+        gameId,
+        config,
+      });
+    },
+    [applyHostAction]
+  );
+
+  const kickPlayer = useCallback(
+    (targetPlayerId: string) => {
+      const current = hostStateRef.current;
+      if (roleRef.current !== 'host' || !current) return;
+      // Find connectionId before removing
+      const targetConnIds = Object.entries(current.connectionToPlayerId)
+        .filter(([, pid]) => pid === targetPlayerId)
+        .map(([cid]) => cid);
+      const ok = applyHostAction({
+        type: 'PLAYER_KICK',
+        requesterPlayerId: profileRef.current.playerId,
+        targetPlayerId,
+      });
+      if (ok) {
+        for (const cid of targetConnIds) {
+          transportRef.current?.sendFromHost(cid, {
+            type: 'KICKED',
+            reason: 'The host removed you from the room.',
+          });
+        }
+      }
+    },
+    [applyHostAction]
+  );
+
+  const startGame = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    const selectedId = hostStateRef.current?.selectedGameId;
+    const ok = applyHostAction({
+      type: 'START_GAME',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+    if (ok && selectedId) {
+      setRecents(recordRecentGame(selectedId));
+    }
+  }, [applyHostAction]);
+
+  const dispatchGameAction = useCallback(
+    (action: unknown) => {
+      if (roleRef.current === 'host') {
+        // In Pass & Play mode, dispatch as the active turn human player
+        const actorId =
+          isPassAndPlayRef.current && hostStateRef.current?.activeGame?.turnOwnerId
+            ? (() => {
+                const owner = hostStateRef.current?.players.find(
+                  (p) => p.playerId === hostStateRef.current?.activeGame?.turnOwnerId
+                );
+                return owner && !owner.isBot ? owner.playerId : profileRef.current.playerId;
+              })()
+            : profileRef.current.playerId;
+        applyHostAction({
+          type: 'GAME_ACTION',
+          playerId: actorId,
+          action,
+        });
+      } else if (roleRef.current === 'guest') {
+        transportRef.current?.sendToHost({
+          type: 'GAME_ACTION',
+          action,
+        });
+      }
+    },
+    [applyHostAction]
+  );
+
+  const sendReaction = useCallback(
+    (emoji: string) => {
+      if (roleRef.current === 'host' && hostStateRef.current) {
+        const rx = createReactionEvent(
+          hostStateRef.current,
+          profileRef.current.playerId,
+          emoji
+        );
+        if (rx) {
+          pushReaction(rx);
+          transportRef.current?.sendFromHost('ALL', { type: 'REACTION', reaction: rx });
+        }
+      } else if (roleRef.current === 'guest') {
+        transportRef.current?.sendToHost({ type: 'REACTION', emoji });
+      }
+    },
+    [pushReaction]
+  );
+
+  const updatePrefs = useCallback((patch: Partial<UserPreferences>) => {
+    setPrefsState((prev) => {
+      const next = { ...prev, ...patch };
+      savePreferences(next);
+      return next;
+    });
+  }, []);
+
+  // Global Esc shortcut for Boss Key overlay
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setBossKeyActive((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Apply reduced motion class on document root
+  useEffect(() => {
+    document.documentElement.classList.toggle('reduced-motion', prefs.reducedMotion);
+  }, [prefs.reducedMotion]);
+
+  // Keep Screen On (Wake Lock API) when hosting and enabled
+  useEffect(() => {
+    if (!prefs.keepScreenOn || role !== 'host') return;
+    let wakeLock: { release?: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    if (nav.wakeLock) {
+      nav.wakeLock
+        .request('screen')
+        .then((wl) => {
+          wakeLock = wl;
+        })
+        .catch(() => {});
+    }
+    return () => {
+      wakeLock?.release?.().catch(() => {});
+    };
+  }, [prefs.keepScreenOn, role]);
+
+  // Intercept browser/Android back press during an active room
+  useEffect(() => {
+    if (role === 'none') return;
+    window.history.pushState({ deskArcadeRoom: true }, '');
+    const onPopState = () => {
+      const msg =
+        roleRef.current === 'host'
+          ? 'Close room for everyone?'
+          : 'Leave this room?';
+      if (window.confirm(msg)) {
+        leaveRoom();
+      } else {
+        window.history.pushState({ deskArcadeRoom: true }, '');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role]);
+
+  // Host turn timer enforcement
+  useEffect(() => {
+    if (role !== 'host') return;
+    const id = setInterval(() => {
+      const current = hostStateRef.current;
+      if (!current || current.phase !== 'playing' || !current.activeGame) return;
+      if (current.activeGame.turnDeadline && Date.now() >= current.activeGame.turnDeadline) {
+        applyHostAction({ type: 'TIMER_EXPIRED' });
+      }
+    }, 500);
+    return () => clearInterval(id);
+  }, [role, applyHostAction]);
+
+  // Host local AI bot runner (respects botDifficulty pacing + supports turn-based AND simultaneous games)
+  const botDifficulty = roomView?.botDifficulty ?? 'normal';
+  useEffect(() => {
+    if (role !== 'host') return;
+    const intervalMs = botDifficulty === 'smart' ? 550 : botDifficulty === 'chill' ? 1450 : 900;
+    const id = setInterval(() => {
+      const current = hostStateRef.current;
+      if (!current || current.phase !== 'playing' || !current.activeGame) return;
+      const plugin = GAME_PLUGIN_MAP.get(current.activeGame.gameId);
+      const getMove = plugin?.getBotMove ?? plugin?.getAutoMove;
+      if (!plugin || !getMove) return;
+
+      const turnOwnerId = plugin.getCurrentTurnPlayerId
+        ? plugin.getCurrentTurnPlayerId(current.activeGame.state)
+        : null;
+
+      if (turnOwnerId) {
+        const player = current.players.find((p) => p.playerId === turnOwnerId);
+        if (!player?.isBot) return;
+        const move = getMove(current.activeGame.state, player.playerId);
+        if (move) {
+          applyHostAction({ type: 'GAME_ACTION', playerId: player.playerId, action: move });
+        }
+        return;
+      }
+
+      // Simultaneous / non-turn-based game: let each bot act if it has a pending move
+      const bots = current.players.filter((p) => p.isBot);
+      for (const bot of bots) {
+        const latest = hostStateRef.current;
+        if (!latest || latest.phase !== 'playing' || !latest.activeGame) break;
+        const move = getMove(latest.activeGame.state, bot.playerId);
+        if (move) {
+          applyHostAction({ type: 'GAME_ACTION', playerId: bot.playerId, action: move });
+        }
+      }
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [role, botDifficulty, applyHostAction]);
+
+  const setTurnTimer = useCallback(
+    (seconds: TurnTimerOption) => {
+      if (roleRef.current !== 'host') return;
+      applyHostAction({
+        type: 'SET_TURN_TIMER',
+        requesterPlayerId: profileRef.current.playerId,
+        seconds,
+      });
+    },
+    [applyHostAction]
+  );
+
+  const addBot = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    applyHostAction({
+      type: 'ADD_BOT',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+  }, [applyHostAction]);
+
+  const fillWithBots = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    const current = hostStateRef.current;
+    if (!current) return;
+    const plugin = GAME_PLUGIN_MAP.get(current.selectedGameId);
+    const needed = Math.max(0, (plugin?.minPlayers ?? 2) - current.players.length);
+    for (let i = 0; i < needed; i++) {
+      applyHostAction({
+        type: 'ADD_BOT',
+        requesterPlayerId: profileRef.current.playerId,
+      });
+    }
+  }, [applyHostAction]);
+
+  const removeBot = useCallback(
+    (targetPlayerId: string) => {
+      if (roleRef.current !== 'host') return;
+      applyHostAction({
+        type: 'REMOVE_BOT',
+        requesterPlayerId: profileRef.current.playerId,
+        targetPlayerId,
+      });
+    },
+    [applyHostAction]
+  );
+
+  const addLocalPlayer = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    applyHostAction({
+      type: 'ADD_LOCAL_PLAYER',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+  }, [applyHostAction]);
+
+  const removeLocalPlayer = useCallback(
+    (targetPlayerId: string) => {
+      if (roleRef.current !== 'host') return;
+      applyHostAction({
+        type: 'REMOVE_LOCAL_PLAYER',
+        requesterPlayerId: profileRef.current.playerId,
+        targetPlayerId,
+      });
+    },
+    [applyHostAction]
+  );
+
+  const setBotDifficulty = useCallback(
+    (difficulty: BotDifficulty) => {
+      if (roleRef.current !== 'host') return;
+      applyHostAction({
+        type: 'SET_BOT_DIFFICULTY',
+        requesterPlayerId: profileRef.current.playerId,
+        difficulty,
+      });
+    },
+    [applyHostAction]
+  );
+
+  const toggleFavorite = useCallback((gameId: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(gameId)
+        ? prev.filter((id) => id !== gameId)
+        : [...prev, gameId];
+      saveFavoriteGames(next);
+      return next;
+    });
+  }, []);
+
+  const forceSkipTurn = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    applyHostAction({
+      type: 'FORCE_SKIP_TURN',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+  }, [applyHostAction]);
+
+  const sendChat = useCallback(
+    (text: string, isPing = false) => {
+      if (roleRef.current === 'host') {
+        applyHostAction({
+          type: 'SEND_CHAT',
+          playerId: profileRef.current.playerId,
+          text,
+          isPing,
+        });
+      } else if (roleRef.current === 'guest') {
+        transportRef.current?.sendToHost({ type: 'CHAT', text, isPing });
+      }
+    },
+    [applyHostAction]
+  );
+
+  const playAgain = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    applyHostAction({
+      type: 'PLAY_AGAIN',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+  }, [applyHostAction]);
+
+  const backToLobby = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    applyHostAction({
+      type: 'BACK_TO_LOBBY',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+  }, [applyHostAction]);
+
+  return useMemo(
+    () => ({
+      profile,
+      prefs,
+      bossKeyActive,
+      setBossKeyActive,
+      lastRoom,
+      role,
+      isSolo,
+      isPassAndPlay,
+      favorites,
+      recents,
+      status,
+      serverInfo,
+      roomView,
+      myPlayerId: syncedPlayerId || profile.playerId,
+      reactions,
+      toasts,
+      isHost: role === 'host',
+      updateProfile,
+      updatePrefs,
+      hostRoom,
+      startSoloRoom,
+      startPassAndPlayRoom,
+      joinRoom,
+      leaveRoom,
+      selectGame,
+      updateGameConfig,
+      setTurnTimer,
+      setBotDifficulty,
+      toggleFavorite,
+      addBot,
+      fillWithBots,
+      removeBot,
+      addLocalPlayer,
+      removeLocalPlayer,
+      kickPlayer,
+      forceSkipTurn,
+      startGame,
+      dispatchGameAction,
+      sendReaction,
+      sendChat,
+      playAgain,
+      backToLobby,
+      pushToast,
+    }),
+    [
+      profile,
+      prefs,
+      bossKeyActive,
+      lastRoom,
+      role,
+      isSolo,
+      isPassAndPlay,
+      favorites,
+      recents,
+      status,
+      serverInfo,
+      roomView,
+      syncedPlayerId,
+      reactions,
+      toasts,
+      updateProfile,
+      updatePrefs,
+      hostRoom,
+      startSoloRoom,
+      startPassAndPlayRoom,
+      joinRoom,
+      leaveRoom,
+      selectGame,
+      updateGameConfig,
+      setTurnTimer,
+      setBotDifficulty,
+      toggleFavorite,
+      addBot,
+      fillWithBots,
+      removeBot,
+      addLocalPlayer,
+      removeLocalPlayer,
+      kickPlayer,
+      forceSkipTurn,
+      startGame,
+      dispatchGameAction,
+      sendReaction,
+      sendChat,
+      playAgain,
+      backToLobby,
+      pushToast,
+    ]
+  );
+}
+

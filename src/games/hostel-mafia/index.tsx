@@ -1,0 +1,80 @@
+import React from 'react';
+import type { GameBoardProps, GamePlugin } from '../types';
+import {
+  createInitialMafiaState,
+  projectMafia,
+  reduceMafia,
+  type MafiaAction,
+  type MafiaState,
+} from './logic';
+
+const MafiaBoard: React.FC<GameBoardProps<ReturnType<typeof projectMafia>, MafiaAction>> = ({ view, myPlayerId, dispatch }) => {
+  const me = view.players.find((p) => p.id === myPlayerId);
+  const acted = view.actedIds.includes(myPlayerId);
+  const canNightAct = view.phase === 'night' && me?.alive && view.myRole !== 'villager' && !acted;
+  const canVote = view.phase === 'day-vote' && me?.alive && !acted;
+
+  return (
+    <div className="flex flex-1 flex-col gap-3 w-full max-w-md mx-auto px-3 pb-4">
+      <div className="glass-panel rounded-2xl p-4 text-center space-y-1">
+        <div className="text-[11px] uppercase tracking-wider text-slate-400">
+          {view.phase === 'night' ? `Night ${view.day}` : `Day ${view.day}`}
+        </div>
+        <div className="text-xl font-black text-rose-300 uppercase">Your Role: {view.myRole}</div>
+        <div className="text-xs text-slate-300">{view.lastBanner}</div>
+        {view.detectiveResult && (
+          <div className="text-xs font-bold text-cyan-300 pt-1">🔍 {view.detectiveResult}</div>
+        )}
+      </div>
+
+      <div className="space-y-1.5">
+        {view.players.map((p) => (
+          <div key={p.id} className={`glass-panel rounded-xl px-3 py-2 flex items-center justify-between text-xs ${!p.alive ? 'opacity-40 line-through' : ''}`}>
+            <span className="font-bold" style={{ color: p.color }}>
+              {p.emoji} {p.nickname} {p.role ? `(${p.role})` : ''}
+            </span>
+            {(canNightAct || canVote) && p.alive && p.id !== myPlayerId && (
+              <button
+                type="button"
+                onClick={() => dispatch({ type: view.phase === 'night' ? 'NIGHT_ACT' : 'VOTE', targetPlayerId: p.id })}
+                className="rounded-lg bg-rose-500/80 hover:bg-rose-500 px-3 py-1 text-[11px] font-bold text-white cursor-pointer"
+              >
+                {view.phase === 'night'
+                  ? view.myRole === 'mafia'
+                    ? 'Eliminate'
+                    : view.myRole === 'doctor'
+                      ? 'Save'
+                      : 'Inspect'
+                  : 'Vote Out'}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export const hostelMafiaPlugin: GamePlugin<MafiaState, ReturnType<typeof projectMafia>, MafiaAction, Record<string, never>> = {
+  id: 'hostel-mafia',
+  name: 'Hostel Mafia',
+  tagline: 'Private night actions (Mafia/Doctor/Detective) + day vote elimination',
+  category: 'party',
+  playStyle: 'silent',
+  rulesSummary: [
+    'Night: Mafia picks a target, Doctor saves someone, Detective inspects one player.',
+    'Day: discuss via room chat & vote out a suspect.',
+    'Strict role projection keeps everyone’s secret role hidden.',
+  ],
+  minPlayers: 4,
+  maxPlayers: 10,
+  icon: '🌙',
+  accentColor: '#F43F5E',
+  defaultConfig: {},
+  createInitialState: (players) => createInitialMafiaState(players),
+  reduce: (s, a, id) => reduceMafia(s, a, id),
+  projectForPlayer: projectMafia,
+  getWinnerId: (s) => s.winnerId,
+  renderBoard: MafiaBoard,
+};
+

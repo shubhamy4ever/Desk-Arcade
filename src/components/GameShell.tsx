@@ -1,0 +1,333 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  EyeOff,
+  HelpCircle,
+  LogOut,
+  MessageSquare,
+  ScrollText,
+  SkipForward,
+  Timer,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { getGamePlugin } from '../games/registry';
+import { QUICK_REACTIONS, type ReactionEvent, type RoomPublicView } from '../types/protocol';
+import { ChatDrawer } from './ChatDrawer';
+import { GameLogDrawer } from './GameLogDrawer';
+import { ReactionOverlay } from './ReactionOverlay';
+import { RulesModal } from './RulesModal';
+
+interface GameShellProps {
+  room: RoomPublicView;
+  myPlayerId: string;
+  isHost: boolean;
+  isPassAndPlay?: boolean;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  reactions: ReactionEvent[];
+  onDispatchAction: (action: unknown) => void;
+  onSendReaction: (emoji: string) => void;
+  onSendChat: (text: string, isPing?: boolean) => void;
+  onForceSkip: () => void;
+  onToggleBossKey: () => void;
+  onBackToLobby: () => void;
+  onLeave: () => void;
+}
+
+export const GameShell: React.FC<GameShellProps> = ({
+  room,
+  myPlayerId,
+  isHost,
+  isPassAndPlay,
+  soundEnabled,
+  onToggleSound,
+  reactions,
+  onDispatchAction,
+  onSendReaction,
+  onSendChat,
+  onForceSkip,
+  onToggleBossKey,
+  onBackToLobby,
+  onLeave,
+}) => {
+  const [logOpen, setLogOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [seenLogCount, setSeenLogCount] = useState(0);
+  const [seenChatCount, setSeenChatCount] = useState(0);
+  const [remainingSec, setRemainingSec] = useState<number | null>(null);
+  const [handoffRevealedFor, setHandoffRevealedFor] = useState<string | null>(null);
+
+  const active = room.activeGame;
+  const plugin = active ? getGamePlugin(active.gameId) : undefined;
+  const Board = plugin?.renderBoard;
+  const logEntries = active?.log ?? [];
+  const latestEntry = logEntries.length > 0 ? logEntries[logEntries.length - 1] : null;
+  const hasUnreadLog = !logOpen && logEntries.length > seenLogCount;
+  const hasUnreadChat = !chatOpen && room.chat.length > seenChatCount;
+  const isSpectator = room.spectators.some((s) => s.playerId === myPlayerId);
+  const turnOwner = active?.turnOwnerId
+    ? room.players.find((p) => p.playerId === active.turnOwnerId)
+    : undefined;
+  const needsHandoff = Boolean(
+    isPassAndPlay &&
+      turnOwner &&
+      !turnOwner.isBot &&
+      handoffRevealedFor !== turnOwner.playerId
+  );
+
+  useEffect(() => {
+    if (isPassAndPlay && turnOwner && turnOwner.isBot) {
+      setHandoffRevealedFor(null);
+    }
+  }, [isPassAndPlay, turnOwner]);
+
+  useEffect(() => {
+    if (logOpen) setSeenLogCount(logEntries.length);
+  }, [logOpen, logEntries.length]);
+
+  useEffect(() => {
+    if (chatOpen) setSeenChatCount(room.chat.length);
+  }, [chatOpen, room.chat.length]);
+
+  useEffect(() => {
+    const deadline = active?.turnDeadline;
+    if (!deadline) {
+      setRemainingSec(null);
+      return;
+    }
+    const tick = () => {
+      setRemainingSec(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    };
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [active?.turnDeadline]);
+
+  return (
+    <div className="min-h-full w-full flex flex-col bg-[#0B0E14] safe-area-pad">
+      {/* Compact Top Bar */}
+      <header className="flex items-center justify-between gap-1.5 px-2.5 py-2 border-b border-slate-800/80 bg-[#0B0E14]/90 backdrop-blur-md sticky top-0 z-30">
+        <div className="flex items-center gap-1 min-w-0">
+          {isHost ? (
+            <button
+              type="button"
+              onClick={onBackToLobby}
+              title="Back to Lobby"
+              className="rounded-xl p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onLeave}
+              title="Leave Room"
+              className="rounded-xl p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          )}
+          <span className="text-base">{plugin?.icon}</span>
+          <span className="text-xs sm:text-sm font-black text-white truncate max-w-[96px] sm:max-w-none">
+            {plugin?.name ?? 'Game'}
+          </span>
+          {remainingSec !== null && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-mono font-bold border ${
+                remainingSec <= 5
+                  ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
+                  : 'border-slate-700 bg-slate-900 text-cyan-300'
+              }`}
+            >
+              <Timer className="h-3 w-3" />
+              {remainingSec}s
+            </span>
+          )}
+        </div>
+
+        {/* Right utility bar: Rules, Skip(host), Chat, Log, Boss-Key */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setRulesOpen(true)}
+            title="Rules"
+            aria-label="Open rules"
+            className="h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-slate-600 text-slate-300 flex items-center justify-center transition cursor-pointer"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+
+          {isHost && plugin?.getCurrentTurnPlayerId && (
+            <button
+              type="button"
+              onClick={onForceSkip}
+              title="Force skip current turn"
+              aria-label="Force skip turn"
+              className="h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-amber-500/60 text-amber-300/90 flex items-center justify-center transition cursor-pointer"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setChatOpen((v) => !v)}
+            title="Chat & Quick Pings"
+            aria-label="Toggle chat"
+            className={`relative h-8 w-8 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+              chatOpen
+                ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-600'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            {hasUnreadChat && (
+              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-400" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLogOpen((v) => !v)}
+            aria-label="Toggle game log"
+            title="Game Log"
+            className={`relative h-8 w-8 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+              logOpen
+                ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-600'
+            }`}
+          >
+            <ScrollText className="h-3.5 w-3.5" />
+            {hasUnreadLog && (
+              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-cyan-400" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleSound}
+            title={soundEnabled ? 'Mute SFX' : 'Enable SFX'}
+            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+            className={`h-8 w-8 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+              soundEnabled
+                ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
+                : 'border-slate-800 bg-slate-900/90 text-slate-500 hover:text-slate-200'
+            }`}
+          >
+            {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleBossKey}
+            title="Boss Key (Esc)"
+            aria-label="Stealth boss key"
+            className="h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-slate-500 text-slate-400 hover:text-slate-100 flex items-center justify-center transition cursor-pointer"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Subtle ticker + reaction strip */}
+      <div className="flex items-center justify-between gap-2 px-3 py-1 border-b border-slate-800/50 bg-slate-950/60">
+        <button
+          type="button"
+          onClick={() => setLogOpen(true)}
+          className="flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer"
+        >
+          {latestEntry?.actorColor && (
+            <span
+              className="h-1.5 w-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: latestEntry.actorColor }}
+            />
+          )}
+          <span className="text-[11px] text-slate-300 truncate">
+            {latestEntry ? latestEntry.text : 'Match active'}
+          </span>
+        </button>
+
+        <div className="flex items-center gap-0.5 shrink-0">
+          {QUICK_REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => onSendReaction(emoji)}
+              aria-label={`Send ${emoji} reaction`}
+              className="h-6 w-6 rounded-lg hover:bg-slate-800 active:scale-90 text-xs flex items-center justify-center transition cursor-pointer"
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {isSpectator && (
+        <div className="px-3 py-1.5 text-center text-[11px] font-semibold bg-amber-500/15 border-b border-amber-400/30 text-amber-200">
+          Spectating — you&apos;ll automatically join the next match!
+        </div>
+      )}
+
+      {/* Active Game Board (with Pass & Play Privacy Curtain) */}
+      <main className="flex-1 flex flex-col pt-3">
+        {needsHandoff && turnOwner ? (
+          <div className="flex-1 flex flex-col items-center justify-center px-6 text-center gap-4">
+            <div
+              className="h-20 w-20 rounded-3xl flex items-center justify-center text-4xl border-2"
+              style={{
+                backgroundColor: `${turnOwner.color}22`,
+                borderColor: `${turnOwner.color}aa`,
+                boxShadow: `0 0 32px ${turnOwner.color}33`,
+              }}
+            >
+              {turnOwner.emoji}
+            </div>
+            <div className="space-y-1">
+              <div className="text-[11px] uppercase tracking-widest text-slate-400 font-bold">
+                Pass Phone Privately
+              </div>
+              <h3 className="text-2xl font-black text-white">
+                {turnOwner.nickname}&apos;s Turn
+              </h3>
+              <p className="text-xs text-slate-400 max-w-xs">
+                Make sure others look away before revealing your cards or board.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHandoffRevealedFor(turnOwner.playerId)}
+              className="rounded-2xl bg-cyan-400 hover:bg-cyan-300 px-8 py-3.5 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.3)] transition active:scale-[0.98] cursor-pointer"
+            >
+              Tap to Reveal
+            </button>
+          </div>
+        ) : active && Board ? (
+          <Board
+            view={active.view}
+            myPlayerId={myPlayerId}
+            isHost={isHost}
+            dispatch={isSpectator ? () => {} : onDispatchAction}
+            events={active.events}
+          />
+        ) : (
+          <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
+            Loading match...
+          </div>
+        )}
+      </main>
+
+      <GameLogDrawer open={logOpen} entries={logEntries} onClose={() => setLogOpen(false)} />
+      <ChatDrawer
+        open={chatOpen}
+        messages={room.chat}
+        myPlayerId={myPlayerId}
+        onSend={onSendChat}
+        onClose={() => setChatOpen(false)}
+      />
+      <RulesModal open={rulesOpen} plugin={plugin} onClose={() => setRulesOpen(false)} />
+      <ReactionOverlay reactions={reactions} />
+    </div>
+  );
+};

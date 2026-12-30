@@ -1,0 +1,213 @@
+import Matter from 'matter-js';
+import type { RoomPlayer } from '../../types/protocol';
+
+export const CARROM_SIZE = 360;
+const POCKET_R = 20;
+const COIN_R = 11;
+const STRIKER_R = 14;
+
+export const POCKETS: Array<[number, number]> = [
+  [22, 22],
+  [CARROM_SIZE - 22, 22],
+  [22, CARROM_SIZE - 22],
+  [CARROM_SIZE - 22, CARROM_SIZE - 22],
+];
+
+export interface CarromCoin {
+  id: string;
+  kind: 'white' | 'black' | 'queen';
+  x: number;
+  y: number;
+  pocketed: boolean;
+}
+
+export interface CarromState {
+  players: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; score: number }>;
+  coins: CarromCoin[];
+  currentTurnIndex: number;
+  strikerX: number; // 70..290 along active baseline
+  queenPocketedByTeam: 0 | 1 | null;
+  queenCovered: boolean;
+  lastBanner: string | null;
+  winnerId: string | null;
+  seq: number;
+}
+
+export type CarromAction =
+  | { type: 'SLIDE_STRIKER'; x: number }
+  | { type: 'SHOOT'; dx: number; dy: number };
+
+function spawnInitialCoins(): CarromCoin[] {
+  const cx = CARROM_SIZE / 2;
+  const cy = CARROM_SIZE / 2;
+  const coins: CarromCoin[] = [{ id: 'q', kind: 'queen', x: cx, y: cy, pocketed: false }];
+  for (let i = 0; i < 6; i++) {
+    const ang = (i * Math.PI) / 3;
+    coins.push({
+      id: `w${i}`,
+      kind: i % 2 === 0 ? 'white' : 'black',
+      x: cx + Math.cos(ang) * 25,
+      y: cy + Math.sin(ang) * 25,
+      pocketed: false,
+    });
+  }
+  for (let i = 0; i < 6; i++) {
+    const ang = (i * Math.PI) / 3 + Math.PI / 6;
+    coins.push({
+      id: `b${i}`,
+      kind: i % 2 === 0 ? 'black' : 'white',
+      x: cx + Math.cos(ang) * 48,
+      y: cy + Math.sin(ang) * 48,
+      pocketed: false,
+    });
+  }
+  return coins;
+}
+
+export function createInitialCarromState(roomPlayers: RoomPlayer[]): CarromState {
+  const count = roomPlayers.length >= 4 ? 4 : 2;
+  return {
+    players: roomPlayers.slice(0, count).map((p, i) => ({
+      id: p.playerId,
+      nickname: p.nickname,
+      color: p.color,
+      emoji: p.emoji,
+      team: (i % 2) as 0 | 1,
+      score: 0,
+    })),
+    coins: spawnInitialCoins(),
+    currentTurnIndex: 0,
+    strikerX: CARROM_SIZE / 2,
+    queenPocketedByTeam: null,
+    queenCovered: false,
+    lastBanner: 'Slide striker & aim for the pockets!',
+    winnerId: null,
+    seq: 0,
+  };
+}
+
+export function reduceCarrom(
+  state: CarromState,
+  action: CarromAction,
+  senderPlayerId: string
+): { state: CarromState; error?: string } {
+  if (state.winnerId) return { state, error: 'Match finished.' };
+  const pIdx = state.currentTurnIndex;
+  const active = state.players[pIdx];
+  if (!active || active.id !== senderPlayerId) return { state, error: 'Not your turn.' };
+
+  if (action.type === 'SLIDE_STRIKER') {
+    const x = Math.max(70, Math.min(CARROM_SIZE - 70, action.x));
+    return { state: { ...state, strikerX: x, seq: state.seq + 1 } };
+  }
+
+  const mag = Math.hypot(action.dx, action.dy);
+  if (mag < 0.02) return { state, error: 'Aim with more power.' };
+  const clamped = Math.min(1, mag);
+  const nx = (action.dx / mag) * clamped;
+  const ny = (action.dy / mag) * clamped;
+
+  const engine = Matter.Engine.create({ gravity: { x: 0, y: 0 } });
+  const wallT = 18;
+  Matter.Composite.add(engine.world, [
+    Matter.Bodies.rectangle(CARROM_SIZE / 2, -wallT / 2 + 12, CARROM_SIZE, wallT, { isStatic: true, restitution: 0.85 }),
+    Matter.Bodies.rectangle(CARROM_SIZE / 2, CARROM_SIZE + wallT / 2 - 12, CARROM_SIZE, wallT, { isStatic: true, restitution: 0.85 }),
+    Matter.Bodies.rectangle(-wallT / 2 + 12, CARROM_SIZE / 2, wallT, CARROM_SIZE, { isStatic: true, restitution: 0.85 }),
+    Matter.Bodies.rectangle(CARROM_SIZE + wallT / 2 - 12, CARROM_SIZE / 2, wallT, CARROM_SIZE, { isStatic: true, restitution: 0.85 }),
+  ]);
+
+  const activeCoins = state.coins.filter((c) => !c.pocketed);
+  const coinBodies = activeCoins.map((c) => {
+    const b = Matter.Bodies.circle(c.x, c.y, COIN_R, {
+      restitution: 0.86,
+      frictionAir: 0.04,
+      mass: 1,
+    });
+    Matter.Composite.add(engine.world, b);
+    return { coin: c, body: b };
+  });
+
+  const baselineY = active.team === 0 ? CARROM_SIZE - 56 : 56;
+  const striker = Matter.Bodies.circle(state.strikerX, baselineY, STRIKER_R, {
+    restitution: 0.88,
+    frictionAir: 0.036,
+    mass: 2.2,
+  });
+  Matter.Composite.add(engine.world, striker);
+  Matter.Body.setVelocity(striker, { x: nx * 22 * clamped, y: ny * 22 * clamped });
+
+  const pocketedIds = new Set<string>();
+  let strikerFoul = false;
+
+  for (let t = 0; t < 220; t++) {
+    Matter.Engine.update(engine, 1000 / 60);
+    for (const { coin, body } of coinBodies) {
+      if (pocketedIds.has(coin.id)) continue;
+      if (POCKETS.some(([px, py]) => Math.hypot(body.position.x - px, body.position.y - py) <= POCKET_R)) {
+        pocketedIds.add(coin.id);
+        Matter.Composite.remove(engine.world, body);
+      }
+    }
+    if (
+      !strikerFoul &&
+      POCKETS.some(([px, py]) => Math.hypot(striker.position.x - px, striker.position.y - py) <= POCKET_R)
+    ) {
+      strikerFoul = true;
+    }
+    const maxV = Math.max(
+      Math.hypot(striker.velocity.x, striker.velocity.y),
+      ...coinBodies.filter((x) => !pocketedIds.has(x.coin.id)).map((x) => Math.hypot(x.body.velocity.x, x.body.velocity.y))
+    );
+    if (maxV < 0.12 && t > 10) break;
+  }
+
+  let scored = 0;
+  let queenPocketedByTeam = state.queenPocketedByTeam;
+  let queenCovered = state.queenCovered;
+  const posMap = new Map(coinBodies.map((x) => [x.coin.id, x.body.position]));
+  const coins = state.coins.map((c) => {
+    if (c.pocketed) return c;
+    if (pocketedIds.has(c.id)) {
+      if (c.kind === 'queen') {
+        queenPocketedByTeam = active.team;
+      } else {
+        scored += c.kind === 'white' ? 2 : 1;
+        if (queenPocketedByTeam === active.team && !queenCovered) {
+          queenCovered = true;
+          scored += 3;
+        }
+      }
+      return { ...c, pocketed: true };
+    }
+    const p = posMap.get(c.id);
+    return p ? { ...c, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 } : c;
+  });
+
+  const players = state.players.map((p, i) => {
+    if (i !== pIdx) return p;
+    const penalty = strikerFoul ? -1 : 0;
+    return { ...p, score: Math.max(0, p.score + scored + penalty) };
+  });
+
+  const allDone = coins.every((c) => c.pocketed);
+  const winnerId = allDone ? [...players].sort((a, b) => b.score - a.score)[0]?.id ?? null : null;
+  const extraTurn = scored > 0 && !strikerFoul;
+
+  return {
+    state: {
+      ...state,
+      players,
+      coins,
+      queenPocketedByTeam,
+      queenCovered,
+      currentTurnIndex: winnerId || extraTurn ? pIdx : (pIdx + 1) % players.length,
+      lastBanner: strikerFoul
+        ? `${active.nickname} fouled the striker (−1 pt)!`
+        : scored > 0
+          ? `${active.nickname} scored +${scored} pts! (Extra turn)`
+          : `${active.nickname} shot — next turn.`,
+      winnerId,
+      seq: state.seq + 1,
+    },
+  };
+}

@@ -1,0 +1,93 @@
+import React, { useState } from 'react';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
+import {
+  DEFAULT_ANTAKSHARI_CONFIG,
+  createInitialAntakshariState,
+  reduceAntakshari,
+  type AntakshariAction,
+  type AntakshariConfig,
+  type AntakshariState,
+} from './logic';
+
+const AntSettings: React.FC<GameSettingsProps<AntakshariConfig>> = ({ config, onChange, disabled }) => (
+  <div className="flex items-center justify-between text-xs">
+    <span className="text-slate-300">Singing Countdown</span>
+    <div className="flex gap-1">
+      {([20, 30, 45] as const).map((s) => (
+        <button key={s} type="button" disabled={disabled} onClick={() => onChange({ timerSec: s })} className={`rounded-lg border px-2 py-1 font-bold ${config.timerSec === s ? 'border-amber-400 bg-amber-500/20 text-amber-200' : 'border-slate-700 text-slate-400'}`}>
+          {s}s
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
+const AntBoard: React.FC<GameBoardProps<AntakshariState, AntakshariAction>> = ({ view, isHost, dispatch }) => {
+  const [song, setSong] = useState('');
+
+  return (
+    <div className="flex flex-1 flex-col gap-3 w-full max-w-md mx-auto px-3 pb-4">
+      <div className="glass-panel rounded-3xl p-5 text-center space-y-2">
+        <div className="text-[11px] uppercase tracking-wider text-slate-400">Starting Letter</div>
+        <div className="text-6xl font-black text-amber-300">{view.currentLetter}</div>
+        <button type="button" onClick={() => dispatch({ type: 'SPIN' })} className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-1.5 text-xs font-bold text-amber-200 cursor-pointer">
+          🎡 Spin New Letter
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        {view.teams.map((t, i) => (
+          <div key={t.name} className={`glass-panel rounded-2xl p-3 text-center border ${view.activeTeam === i ? 'border-cyan-400' : 'border-slate-800'}`}>
+            <div className="text-sm font-black text-white">{t.name}</div>
+            <div className="text-2xl font-mono font-black text-cyan-300">{t.score}</div>
+            <div className="text-[10px] text-slate-400">Passes: {t.passes}</div>
+          </div>
+        ))}
+      </div>
+
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!song.trim()) return; dispatch({ type: 'LOG_SONG', title: song }); setSong(''); }}>
+        <input value={song} onChange={(e) => setSong(e.target.value)} placeholder="Log sung song (checks duplicates)..." className="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" />
+        <button type="submit" className="rounded-xl bg-emerald-400 px-4 text-sm font-black text-slate-950 cursor-pointer">+1</button>
+      </form>
+
+      <div className="flex gap-2">
+        <button type="button" onClick={() => dispatch({ type: 'PASS' })} className="flex-1 rounded-xl border border-slate-600 bg-slate-800 py-2.5 text-xs font-bold text-slate-200 cursor-pointer">Pass Turn</button>
+        {isHost && (
+          <button type="button" onClick={() => dispatch({ type: 'END_GAME' })} className="rounded-xl border border-rose-500/50 bg-rose-500/15 px-4 py-2.5 text-xs font-bold text-rose-200 cursor-pointer">End</button>
+        )}
+      </div>
+
+      {view.usedSongs.length > 0 && (
+        <div className="flex flex-wrap gap-1 justify-center">
+          {view.usedSongs.slice(-10).map((s) => (
+            <span key={s} className="rounded bg-slate-900 border border-slate-800 px-2 py-0.5 text-[10px] capitalize text-slate-400">{s}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const antakshariHelperPlugin: GamePlugin<AntakshariState, AntakshariState, AntakshariAction, AntakshariConfig> = {
+  id: 'antakshari-helper',
+  name: 'Antakshari Helper',
+  tagline: 'Offline letter spinner, duplicate song tracker & live team scoreboard',
+  category: 'party',
+  playStyle: 'hangout',
+  rulesSummary: [
+    'Spin a weighted Hindi/English starting letter.',
+    'Log songs sung to block duplicates and update team scores & pass counts.',
+  ],
+  minPlayers: 2,
+  maxPlayers: 12,
+  icon: '🎤',
+  accentColor: '#FBBF24',
+  defaultConfig: DEFAULT_ANTAKSHARI_CONFIG,
+  createInitialState: createInitialAntakshariState,
+  reduce: (s, a, id) => reduceAntakshari(s, a, id),
+  projectForPlayer: (s) => s,
+  getWinnerId: (s) => s.winnerId,
+  renderBoard: AntBoard,
+  renderSettings: AntSettings,
+};
+
