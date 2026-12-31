@@ -127,3 +127,4 @@ export const smileysMemoryPlugin: GamePlugin<
   getBotMove: (s, id) => getSmileyBotAction(s, id, 'normal'),
   renderBoard: SmileyBoard,
 };
+

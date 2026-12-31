@@ -170,3 +170,4 @@ export const crocodileChompPlugin: GamePlugin<
   renderBoard: CrocBoard,
   renderSettings: CrocSettings,
 };
+

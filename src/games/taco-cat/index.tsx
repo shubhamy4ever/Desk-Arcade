@@ -56,15 +56,19 @@ const TcgBoard: React.FC<GameBoardProps<TcgPublicView, TcgAction>> = ({
           }`}
         >
           <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-            {isSlap ? '🚨 Reflex Call — Hit Space or Tap!' : view.spokenWord ? 'Caller Said' : 'Next Chant Word'}
+            {isSlap
+              ? '🚨 Reflex Call — Hit Space or Tap!'
+              : view.spokenWord
+                ? 'Current Word Said'
+                : 'Waiting for First Flip'}
           </div>
           <div
             className="text-4xl sm:text-5xl font-black uppercase tracking-wide leading-tight"
             style={{
-              color: isSlap ? '#FFF' : spokenMeta?.color || TCG_META[view.nextChantWord].color,
+              color: isSlap ? '#FFF' : spokenMeta?.color || '#64748B',
             }}
           >
-            {view.spokenWord ? `${view.spokenWord}!` : `${view.nextChantWord}!`}
+            {view.spokenWord ? `${view.spokenWord}!` : '—'}
           </div>
           {isSlap && topMeta && (
             <div className="text-xs font-black uppercase tracking-wider text-amber-200 mt-0.5">
@@ -73,16 +77,16 @@ const TcgBoard: React.FC<GameBoardProps<TcgPublicView, TcgAction>> = ({
           )}
         </div>
 
-        {/* Chant Sequence Strip */}
+        {/* Chant Sequence Strip — highlights the CURRENT spoken word, not the next one */}
         <div className="flex items-center justify-center gap-1">
           {CHANT_WORDS.map((w) => {
-            const active = view.nextChantWord === w && view.phase === 'play';
+            const isCurrent = view.spokenWord === w;
             return (
               <span
                 key={w}
                 className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase transition ${
-                  active
-                    ? 'bg-cyan-400 text-slate-950 scale-105'
+                  isCurrent
+                    ? 'bg-cyan-400 text-slate-950 scale-110 shadow-[0_0_12px_rgba(34,211,238,0.45)]'
                     : 'bg-slate-900/70 text-slate-500 border border-slate-800'
                 }`}
               >

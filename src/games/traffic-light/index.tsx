@@ -135,3 +135,4 @@ export const trafficLightPlugin: GamePlugin<
   getBotMove: (s, id) => getTrafficBotAction(s, id, 'normal'),
   renderBoard: TrafficBoard,
 };
+

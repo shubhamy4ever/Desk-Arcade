@@ -216,3 +216,4 @@ export const silentTimerPlugin: GamePlugin<
   renderBoard: SilentTimerBoard,
   renderSettings: SilentTimerSettings,
 };
+

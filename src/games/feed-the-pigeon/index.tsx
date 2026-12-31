@@ -162,3 +162,4 @@ export const feedThePigeonPlugin: GamePlugin<
   getBotMove: (s, id) => getPigeonBotAction(s, id, 'normal'),
   renderBoard: PigeonBoard,
 };
+

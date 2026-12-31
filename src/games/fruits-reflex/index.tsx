@@ -101,3 +101,4 @@ export const fruitsReflexPlugin: GamePlugin<
   getBotMove: (s, id) => getFruitsBotAction(s, id, 'normal'),
   renderBoard: FruitsBoard,
 };
+

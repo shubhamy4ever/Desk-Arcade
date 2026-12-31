@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { GAME_PLUGINS } from '../games/registry';
+import { createInitialFootballState, reduceFootball } from '../games/football-challenge/logic';
+import { createInitialAirHockeyState, reduceAirHockey } from '../games/air-hockey/logic';
+import { createInitialPoolState, reducePool } from '../games/pool-billiards/logic';
+import type { RoomPlayer } from '../types/protocol';
+
+const PLAYERS: RoomPlayer[] = [
+  { playerId: 'p1', nickname: 'A', color: '#22D3EE', emoji: '😀', seat: 0, isHost: true, isConnected: true, lastSeenAt: 0 },
+  { playerId: 'p2', nickname: 'B', color: '#F43F5E', emoji: '😎', seat: 1, isHost: false, isConnected: true, lastSeenAt: 0 },
+];
+
+describe('Stage 4 Sports & Tabletop (#70–#76)', () => {
+  it('registers EXACTLY 76 unique games total', () => {
+    const ids = GAME_PLUGINS.map((g) => g.id);
+    expect(ids.length).toBe(76);
+    expect(new Set(ids).size).toBe(76);
+  });
+
+  it('football-challenge moves player and ball on DASH', () => {
+    let s = createInitialFootballState(PLAYERS);
+    const x0 = s.players[0].x;
+    s = reduceFootball(s, { type: 'DASH', angle: 0 }, 'p1').state;
+    expect(s.players[0].x).toBeGreaterThan(x0);
+  });
+
+  it('air-hockey clamps mallet inside player half', () => {
+    let s = createInitialAirHockeyState(PLAYERS);
+    s = reduceAirHockey(s, { type: 'MOVE_MALLET', x: 140, y: 10 }, 'p1').state;
+    expect(s.mallets[0].y).toBeGreaterThanOrEqual(198);
+  });
+
+  it('pool-billiards builds 7-ball desk rack and shoots cue ball', () => {
+    let s = createInitialPoolState(PLAYERS, { rackSize: 7 });
+    expect(s.balls.length).toBe(8); // cue + 7 rack balls
+    s = reducePool(s, { type: 'SHOOT', angle: 0, power: 0.9 }, 'p1').state;
+    expect(s.seq).toBe(1);
+  });
+});
+

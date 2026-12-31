@@ -13,8 +13,8 @@ const PLAYERS: RoomPlayer[] = [
 ];
 
 describe('Stage 2 Arcade Expansion (#56–#67)', () => {
-  it('registers 67 total games in registry', () => {
-    expect(GAME_PLUGINS.length).toBe(67);
+  it('registers at least 67 total games in registry', () => {
+    expect(GAME_PLUGINS.length).toBeGreaterThanOrEqual(67);
   });
 
   it('crocodile-chomp hides trapTooth in projection and snaps on hit', () => {

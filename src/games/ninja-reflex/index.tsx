@@ -138,3 +138,4 @@ export const ninjaReflexPlugin: GamePlugin<
   getBotMove: (s, id) => getNinjaBotAction(s, id, 'normal'),
   renderBoard: NinjaBoard,
 };
+

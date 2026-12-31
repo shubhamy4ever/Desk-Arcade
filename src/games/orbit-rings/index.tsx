@@ -173,3 +173,4 @@ export const orbitRingsPlugin: GamePlugin<
   getBotMove: (s, id) => getOrbitBotAction(s, id, 'normal'),
   renderBoard: OrbitBoard,
 };
+

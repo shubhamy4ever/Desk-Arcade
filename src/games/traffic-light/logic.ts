@@ -123,3 +123,4 @@ export function getTrafficBotAction(
 export function projectTraffic(state: TrafficLightState) {
   return state;
 }
+

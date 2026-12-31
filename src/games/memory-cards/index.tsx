@@ -141,3 +141,4 @@ export const memoryCardsPlugin: GamePlugin<
   renderBoard: MemoryBoard,
   renderSettings: MemorySettings,
 };
+

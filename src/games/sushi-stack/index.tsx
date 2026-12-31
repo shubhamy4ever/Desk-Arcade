@@ -247,3 +247,4 @@ export const sushiStackPlugin: GamePlugin<
   renderBoard: SushiBoard,
   renderSettings: SushiSettings,
 };
+

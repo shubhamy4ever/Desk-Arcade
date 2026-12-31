@@ -157,3 +157,4 @@ export const squaresAreaPlugin: GamePlugin<
   renderBoard: SquaresBoard,
   renderSettings: SquaresSettings,
 };
+

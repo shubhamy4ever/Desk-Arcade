@@ -25,7 +25,7 @@ function makePlayers(n: number): RoomPlayer[] {
 describe('Master Registry Sanity (All Cuts Respected)', () => {
   it('registers unique games and omits all cut titles', () => {
     const ids = GAME_PLUGINS.map((g) => g.id);
-    expect(ids.length).toBeGreaterThanOrEqual(67);
+    expect(ids.length).toBeGreaterThanOrEqual(69);
     expect(new Set(ids).size).toBe(ids.length);
 
     const forbidden = [

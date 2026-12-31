@@ -135,3 +135,4 @@ export function getNinjaBotAction(
 export function projectNinja(state: NinjaReflexState) {
   return state;
 }
+

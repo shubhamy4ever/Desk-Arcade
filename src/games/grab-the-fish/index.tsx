@@ -154,3 +154,4 @@ export const grabTheFishPlugin: GamePlugin<
   getBotMove: (s, id) => getGrabFishBotAction(s, id, 'normal'),
   renderBoard: GrabFishBoard,
 };
+
