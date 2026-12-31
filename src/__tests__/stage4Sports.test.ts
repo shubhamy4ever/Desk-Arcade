@@ -11,11 +11,12 @@ const PLAYERS: RoomPlayer[] = [
 ];
 
 describe('Stage 4 Sports & Tabletop (#70–#76)', () => {
-  it('registers all unique games including Phase 10 (77 total)', () => {
+  it('registers all unique games including Phase 10 (76 total)', () => {
     const ids = GAME_PLUGINS.map((g) => g.id);
-    expect(ids.length).toBeGreaterThanOrEqual(76);
-    expect(ids.length).toBe(77);
-    expect(new Set(ids).size).toBe(77);
+    expect(ids.length).toBe(76);
+    expect(new Set(ids).size).toBe(76);
+    expect(ids.includes('phase-10')).toBe(true);
+    expect(ids.includes('dumb-charades')).toBe(false);
   });
 
   it('football-challenge moves player and ball on SPRINT_DOWN', () => {

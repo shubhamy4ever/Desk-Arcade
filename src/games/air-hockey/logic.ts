@@ -116,7 +116,7 @@ function stepAirHockey(state: AirHockeyState, dtMs: number): AirHockeyState {
       if (scores[0] >= state.config.targetGoals) {
         winnerId = state.mallets.find((m) => m.team === 0)?.id ?? state.mallets[0].id;
       } else {
-        scorePauseMs = 1500;
+        scorePauseMs = 2800;
         scoreOverlay = `GOAL! ${scorer.toUpperCase()}`;
       }
       break;
@@ -129,7 +129,7 @@ function stepAirHockey(state: AirHockeyState, dtMs: number): AirHockeyState {
       if (scores[1] >= state.config.targetGoals) {
         winnerId = state.mallets.find((m) => m.team === 1)?.id ?? state.mallets[0].id;
       } else {
-        scorePauseMs = 1500;
+        scorePauseMs = 2800;
         scoreOverlay = `GOAL! ${scorer.toUpperCase()}`;
       }
       break;

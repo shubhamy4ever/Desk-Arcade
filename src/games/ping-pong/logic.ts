@@ -101,7 +101,7 @@ function stepPingPong(state: PingPongState, dtMs: number): PingPongState {
     if (scores[0] >= state.config.targetPts) {
       winnerId = state.paddles.find((p) => p.team === 0)?.id ?? state.paddles[0].id;
     } else {
-      scorePauseMs = 1500;
+      scorePauseMs = 2800;
       scoreOverlay = `POINT ${scorer.toUpperCase()}!`;
     }
   } else if (ball.y > H - 6) {
@@ -113,7 +113,7 @@ function stepPingPong(state: PingPongState, dtMs: number): PingPongState {
     if (scores[1] >= state.config.targetPts) {
       winnerId = state.paddles.find((p) => p.team === 1)?.id ?? state.paddles[0].id;
     } else {
-      scorePauseMs = 1500;
+      scorePauseMs = 2800;
       scoreOverlay = `POINT ${scorer.toUpperCase()}!`;
     }
   }

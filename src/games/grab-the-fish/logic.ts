@@ -6,34 +6,28 @@ export interface GrabFishConfig {
 
 export const DEFAULT_GRAB_FISH_CONFIG: GrabFishConfig = { goalFish: 3 };
 
-export type FishKind = 'goldfish' | 'puffer';
+export type FishKind = 'normal' | 'bomb';
 
-export interface FishEntity {
-  id: number;
-  kind: FishKind;
-  angle: number;
-  speed: number; // rad/s
-}
-
-export interface CatPawPlayer {
+export interface GrabFishPlayer {
   id: string;
   nickname: string;
   color: string;
   emoji: string;
   laneAngle: number;
   score: number;
-  pawTimerMs: number; // 0 = idle; counts 0..380ms (140 extend / 60 grab / 180 retract)
+  pawTimerMs: number;
   pawGrabbed: FishKind | null;
   stunnedUntilMs: number;
 }
 
 export interface GrabFishState {
   config: GrabFishConfig;
-  players: CatPawPlayer[];
-  fish: FishEntity[];
-  nextFishId: number;
+  phase: 'waiting' | 'active' | 'pause';
+  players: GrabFishPlayer[];
+  currentFish: FishKind | null;
+  fishTimerMs: number; // counts down wait / active window / pause window
   simTimeMs: number;
-  lastEvent: { seq: number; playerId: string; kind: 'goldfish' | 'puffer' | 'miss' } | null;
+  lastEvent: { seq: number; playerId: string; kind: 'normal' | 'bomb' | 'miss' | 'expired'; text: string } | null;
   winnerId: string | null;
   seq: number;
 }
@@ -43,26 +37,17 @@ export type GrabFishAction =
   | { type: 'TICK_SIM'; dtMs?: number };
 
 const TAU = Math.PI * 2;
-const PAW_EXTEND_MS = 140;
-const PAW_GRAB_MS = 60;
-const PAW_TOTAL_MS = 380;
+const PAW_DURATION_MS = 420;
+const PAUSE_MS = 1800;
+const BOMB_EXPIRE_MS = 2300;
+const NORMAL_EXPIRE_MS = 4500;
 
-function normAngle(a: number): number {
-  return ((a % TAU) + TAU) % TAU;
+function randomWaitMs(rng: () => number): number {
+  return 850 + rng() * 1750;
 }
 
-function angleDiff(a: number, b: number): number {
-  const d = Math.abs(normAngle(a) - normAngle(b));
-  return Math.min(d, TAU - d);
-}
-
-function makeFish(id: number, kind: FishKind, rng: () => number, oppositeOf = 0): FishEntity {
-  return {
-    id,
-    kind,
-    angle: normAngle(oppositeOf + Math.PI + (rng() - 0.5) * 1.2),
-    speed: (rng() < 0.5 ? 1 : -1) * (1.25 + rng() * 0.7),
-  };
+function nextFishKind(rng: () => number): FishKind {
+  return rng() < 0.34 ? 'bomb' : 'normal';
 }
 
 export function createInitialGrabFishState(
@@ -74,23 +59,20 @@ export function createInitialGrabFishState(
   const list = roomPlayers.slice(0, 4);
   return {
     config: safe,
+    phase: 'waiting',
     players: list.map((p, i) => ({
       id: p.playerId,
       nickname: p.nickname,
       color: p.color,
       emoji: p.emoji,
-      laneAngle: (i / list.length) * TAU,
+      laneAngle: (i / list.length) * TAU + Math.PI / 2,
       score: 0,
       pawTimerMs: 0,
       pawGrabbed: null,
       stunnedUntilMs: 0,
     })),
-    fish: [
-      makeFish(1, 'goldfish', rng, 0),
-      makeFish(2, 'goldfish', rng, Math.PI * 0.8),
-      makeFish(3, 'puffer', rng, Math.PI * 1.5),
-    ],
-    nextFishId: 4,
+    currentFish: null,
+    fishTimerMs: randomWaitMs(rng),
     simTimeMs: 0,
     lastEvent: null,
     winnerId: null,
@@ -100,58 +82,51 @@ export function createInitialGrabFishState(
 
 function stepPond(state: GrabFishState, dtMs: number, rng: () => number): GrabFishState {
   const dt = Math.max(8, Math.min(80, dtMs));
-  const dtSec = dt / 1000;
-  let nextFishId = state.nextFishId;
-  let lastEvent = state.lastEvent;
-  let seq = state.seq + 1;
+  const simTimeMs = state.simTimeMs + dt;
+  const seq = state.seq + 1;
 
-  let fish = state.fish.map((f) => ({
-    ...f,
-    angle: normAngle(f.angle + f.speed * dtSec),
-  }));
-
+  // Decay paw animations
   const players = state.players.map((p) => {
     if (p.pawTimerMs <= 0) return p;
-    const prev = p.pawTimerMs;
-    const nextTimer = p.pawTimerMs + dt;
-    let score = p.score;
-    let pawGrabbed = p.pawGrabbed;
-    let stunnedUntilMs = p.stunnedUntilMs;
-
-    // Check grab window (140ms..200ms)
-    if (!pawGrabbed && prev <= PAW_EXTEND_MS + PAW_GRAB_MS && nextTimer >= PAW_EXTEND_MS) {
-      const hitIdx = fish.findIndex((f) => angleDiff(f.angle, p.laneAngle) < 0.36);
-      if (hitIdx !== -1) {
-        const hitFish = fish[hitIdx];
-        pawGrabbed = hitFish.kind;
-        if (hitFish.kind === 'goldfish') {
-          score += 1;
-          fish[hitIdx] = makeFish(nextFishId++, 'goldfish', rng, p.laneAngle);
-          lastEvent = { seq, playerId: p.id, kind: 'goldfish' };
-        } else {
-          score = Math.max(0, score - 1);
-          stunnedUntilMs = state.simTimeMs + 1800;
-          fish[hitIdx] = makeFish(nextFishId++, 'puffer', rng, p.laneAngle);
-          lastEvent = { seq, playerId: p.id, kind: 'puffer' };
-        }
-      } else {
-        lastEvent = { seq, playerId: p.id, kind: 'miss' };
-      }
-    }
-
-    if (nextTimer >= PAW_TOTAL_MS) {
-      return { ...p, score, pawTimerMs: 0, pawGrabbed: null, stunnedUntilMs };
-    }
-    return { ...p, score, pawTimerMs: nextTimer, pawGrabbed, stunnedUntilMs };
+    const next = Math.max(0, p.pawTimerMs - dt);
+    return { ...p, pawTimerMs: next, pawGrabbed: next > 0 ? p.pawGrabbed : null };
   });
+
+  let phase = state.phase;
+  let currentFish = state.currentFish;
+  let fishTimerMs = state.fishTimerMs - dt;
+  let lastEvent = state.lastEvent;
+
+  if (fishTimerMs <= 0) {
+    if (phase === 'waiting') {
+      phase = 'active';
+      currentFish = nextFishKind(rng);
+      fishTimerMs = currentFish === 'bomb' ? BOMB_EXPIRE_MS : NORMAL_EXPIRE_MS;
+    } else if (phase === 'active') {
+      lastEvent = {
+        seq,
+        playerId: '',
+        kind: 'expired',
+        text: currentFish === 'bomb' ? 'Bomb fish sank safely!' : 'Fish swam away!',
+      };
+      phase = 'waiting';
+      currentFish = null;
+      fishTimerMs = randomWaitMs(rng);
+    } else {
+      phase = 'waiting';
+      currentFish = null;
+      fishTimerMs = randomWaitMs(rng);
+    }
+  }
 
   const winnerId = players.find((p) => p.score >= state.config.goalFish)?.id ?? null;
   return {
     ...state,
+    phase,
     players,
-    fish,
-    nextFishId,
-    simTimeMs: state.simTimeMs + dt,
+    currentFish,
+    fishTimerMs,
+    simTimeMs,
     lastEvent,
     winnerId,
     seq,
@@ -165,21 +140,71 @@ export function reduceGrabFish(
   rng: () => number = Math.random
 ): { state: GrabFishState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
-
   if (action.type === 'TICK_SIM') {
     return { state: stepPond(state, action.dtMs ?? 33.33, rng) };
   }
 
   const idx = state.players.findIndex((p) => p.id === senderPlayerId);
   if (idx === -1) return { state, error: 'Unknown player.' };
-  const p = state.players[idx];
-  if (state.simTimeMs < p.stunnedUntilMs) return { state };
-  if (p.pawTimerMs > 0) return { state };
+  const actor = state.players[idx];
+  if (state.simTimeMs < actor.stunnedUntilMs) return { state };
+  if (actor.pawTimerMs > 0) return { state };
 
-  const players = state.players.map((pl, i) =>
-    i === idx ? { ...pl, pawTimerMs: 1, pawGrabbed: null } : pl
-  );
-  return { state: stepPond({ ...state, players }, 33, rng) };
+  const seq = state.seq + 1;
+  const players = state.players.map((p) => ({ ...p }));
+  const me = players[idx];
+  me.pawTimerMs = PAW_DURATION_MS;
+
+  // If pond has NO fish right now -> false grab whiff!
+  if (state.phase !== 'active' || !state.currentFish) {
+    me.pawGrabbed = null;
+    me.stunnedUntilMs = state.simTimeMs + 650;
+    return {
+      state: {
+        ...state,
+        players,
+        lastEvent: { seq, playerId: me.id, kind: 'miss', text: `${me.nickname} grabbed empty water!` },
+        seq,
+      },
+    };
+  }
+
+  const grabbed = state.currentFish;
+  me.pawGrabbed = grabbed;
+  let lastEvent: GrabFishState['lastEvent'];
+
+  if (grabbed === 'normal') {
+    me.score += 1;
+    lastEvent = {
+      seq,
+      playerId: me.id,
+      kind: 'normal',
+      text: `🐟 ${me.nickname} snatched the fish FIRST (+1)!`,
+    };
+  } else {
+    me.score = Math.max(0, me.score - 2);
+    me.stunnedUntilMs = state.simTimeMs + 1800;
+    lastEvent = {
+      seq,
+      playerId: me.id,
+      kind: 'bomb',
+      text: `💥 ${me.nickname} grabbed the BOMB FISH (−2)!`,
+    };
+  }
+
+  const winnerId = me.score >= state.config.goalFish ? me.id : null;
+  return {
+    state: {
+      ...state,
+      phase: 'pause',
+      currentFish: grabbed,
+      fishTimerMs: PAUSE_MS,
+      players,
+      lastEvent,
+      winnerId,
+      seq,
+    },
+  };
 }
 
 export function getGrabFishBotAction(
@@ -189,15 +214,16 @@ export function getGrabFishBotAction(
 ): GrabFishAction | null {
   if (state.winnerId) return null;
   const me = state.players.find((p) => p.id === botId);
-  if (!me) return null;
-  if (state.simTimeMs < me.stunnedUntilMs || me.pawTimerMs > 0) {
+  if (!me || state.simTimeMs < me.stunnedUntilMs || me.pawTimerMs > 0) {
     return { type: 'TICK_SIM', dtMs: 80 };
   }
-  const tol = difficulty === 'smart' ? 0.32 : difficulty === 'normal' ? 0.42 : 0.65;
-  const goldfishNear = state.fish.some(
-    (f) => f.kind === 'goldfish' && angleDiff(normAngle(f.angle + f.speed * 0.16), me.laneAngle) < tol
-  );
-  if (goldfishNear) return { type: 'SHOOT_PAW' };
+  if (state.phase === 'active' && state.currentFish === 'normal') {
+    const grabChance = difficulty === 'smart' ? 0.85 : difficulty === 'normal' ? 0.55 : 0.3;
+    if (Math.random() < grabChance) return { type: 'SHOOT_PAW' };
+  } else if (state.phase === 'active' && state.currentFish === 'bomb') {
+    const mistakeChance = difficulty === 'smart' ? 0.03 : difficulty === 'normal' ? 0.1 : 0.22;
+    if (Math.random() < mistakeChance) return { type: 'SHOOT_PAW' };
+  }
   return { type: 'TICK_SIM', dtMs: 80 };
 }
 

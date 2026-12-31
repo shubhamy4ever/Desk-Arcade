@@ -865,17 +865,17 @@ export function useDeskArcade() {
     ]);
 
     const turnDelayFor = (gameId: string): number => {
-      if (PHYSICS_REPLAY_GAMES.has(gameId)) return 2100;
+      if (PHYSICS_REPLAY_GAMES.has(gameId)) return 3000;
       if (ANIMATION_HEAVY_GAMES.has(gameId)) {
-        return botDifficulty === 'smart' ? 1150 : botDifficulty === 'chill' ? 1850 : 1450;
+        return botDifficulty === 'smart' ? 2000 : botDifficulty === 'chill' ? 3200 : 2600;
       }
-      return botDifficulty === 'smart' ? 850 : botDifficulty === 'chill' ? 1500 : 1100;
+      return botDifficulty === 'smart' ? 1600 : botDifficulty === 'chill' ? 2800 : 2200;
     };
 
     const actionGapFor = (gameId: string): number => {
-      if (PHYSICS_REPLAY_GAMES.has(gameId)) return 2100;
-      if (ANIMATION_HEAVY_GAMES.has(gameId)) return 950;
-      return botDifficulty === 'smart' ? 620 : botDifficulty === 'chill' ? 1050 : 800;
+      if (PHYSICS_REPLAY_GAMES.has(gameId)) return 3000;
+      if (ANIMATION_HEAVY_GAMES.has(gameId)) return 1600;
+      return botDifficulty === 'smart' ? 1100 : botDifficulty === 'chill' ? 1900 : 1500;
     };
 
     const id = setInterval(() => {
@@ -924,7 +924,7 @@ export function useDeskArcade() {
         }
 
         let move = pickBotMove(player.playerId);
-        if (!move && stalledMs > 5500 && plugin.getAutoMove) {
+        if (!move && stalledMs > 7000 && plugin.getAutoMove) {
           systemLog.warn('bot-watchdog', `${gameId}: bot ${player.nickname} stalled ${Math.round(stalledMs)}ms, using fallback`);
           move = plugin.getAutoMove(current.activeGame.state, player.playerId);
         }
@@ -933,7 +933,7 @@ export function useDeskArcade() {
           const ok = applyHostAction({ type: 'GAME_ACTION', playerId: player.playerId, action: move });
           if (ok) {
             botStallRef.current = null;
-          } else if (stalledMs > 5500 && plugin.getAutoMove) {
+          } else if (stalledMs > 7000 && plugin.getAutoMove) {
             const fallback = plugin.getAutoMove(current.activeGame.state, player.playerId);
             if (fallback) {
               systemLog.warn('bot-watchdog', `${gameId}: bot move rejected, dispatching auto fallback`);

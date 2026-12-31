@@ -147,13 +147,13 @@ export const GameShell: React.FC<GameShellProps> = ({
       return;
     }
     // Hidden-hand games raise privacy curtain immediately (zero secret leaks);
-    // open-board games pause 900ms so the previous player's move animation plays out!
+    // open-board games pause 1800ms so the previous player's move animation plays out!
     if (!isOpenBoardTurnGame) {
       setHandoffDelayedReady(true);
       return;
     }
     setHandoffDelayedReady(false);
-    const t = setTimeout(() => setHandoffDelayedReady(true), 900);
+    const t = setTimeout(() => setHandoffDelayedReady(true), 1800);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPassAndPlay, activeHandoffPlayer?.playerId, isOpenBoardTurnGame, isLiveGame, isMatchOver]);

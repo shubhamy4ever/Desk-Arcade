@@ -218,7 +218,7 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
             ctx.fillStyle = 'rgba(255,255,255,0.2)';
             ctx.fillRect(width / 2 - 70, height / 2 + 34, 140, 5);
             ctx.fillStyle = '#FBBF24';
-            ctx.fillRect(width / 2 - 70, height / 2 + 34, 140 * Math.min(1, view.scorePauseMs / 1650), 5);
+            ctx.fillRect(width / 2 - 70, height / 2 + 34, 140 * Math.min(1, view.scorePauseMs / 3000), 5);
           }
           ctx.restore();
         }}

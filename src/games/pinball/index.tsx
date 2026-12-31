@@ -144,7 +144,7 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
             ctx.fillStyle = 'rgba(255,255,255,0.2)';
             ctx.fillRect(width / 2 - 60, height / 2 + 18, 120, 5);
             ctx.fillStyle = '#FB7185';
-            ctx.fillRect(width / 2 - 60, height / 2 + 18, 120 * Math.min(1, view.scorePauseMs / 1100), 5);
+            ctx.fillRect(width / 2 - 60, height / 2 + 18, 120 * Math.min(1, view.scorePauseMs / 2400), 5);
           }
         }}
       />

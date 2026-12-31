@@ -213,7 +213,7 @@ function stepPhysics(state: SumoState, dtMs: number): SumoState {
     round: state.round + 1,
     simTimeMs: 0,
     lastCollisionSeq,
-    scorePauseMs: 1650,
+    scorePauseMs: 3000,
     scoreOverlay: `ROUND ${state.round}: ${winners[0].nickname.toUpperCase()}!`,
     lastBanner: `Round ${state.round} → ${winners[0].nickname}! Next bout!`,
     seq,

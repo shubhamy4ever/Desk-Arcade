@@ -56,7 +56,6 @@ import { wordleRacePlugin } from './wordle-race';
 import { snakeBattlePlugin } from './snake-battle';
 // Taboo, Dumb Charades & Party Classics
 import { tabooPlugin } from './taboo';
-import { dumbCharadesPlugin } from './dumb-charades';
 import { justOnePlugin } from './just-one';
 import { passwordPlugin } from './password';
 import { whoAmIPlugin } from './who-am-i';
@@ -89,7 +88,7 @@ import { poolBilliardsPlugin } from './pool-billiards';
 import { phase10Plugin } from './phase-10';
 
 /**
- * Modular Game Plugin Registry — ALL 77 GAMES REGISTERED!
+ * Modular Game Plugin Registry — ALL 76 GAMES REGISTERED!
  */
 export const GAME_PLUGINS: GamePlugin[] = [
   chainReactionPlugin,
@@ -149,7 +148,6 @@ export const GAME_PLUGINS: GamePlugin[] = [
   snakeBattlePlugin,
   // Party Classics
   tabooPlugin,
-  dumbCharadesPlugin,
   justOnePlugin,
   passwordPlugin,
   whoAmIPlugin,

@@ -139,7 +139,7 @@ function stepPinball(state: PinballState, dtMs: number): PinballState {
       } else {
         owner.lives -= 1;
         banner = `💥 Drained past ${owner.nickname}! (${owner.lives}❤️)`;
-        scorePauseMs = 1100;
+        scorePauseMs = 2400;
         scoreOverlay = `−1♥ ${owner.nickname.toUpperCase()}`;
         Object.assign(ball, spawnBall(ball.id));
       }

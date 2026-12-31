@@ -164,7 +164,7 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
             ctx.fillStyle = 'rgba(255,255,255,0.2)';
             ctx.fillRect(width / 2 - 70, height / 2 + 38, 140, 5);
             ctx.fillStyle = '#22D3EE';
-            ctx.fillRect(width / 2 - 70, height / 2 + 38, 140 * Math.min(1, view.scorePauseMs / 1500), 5);
+            ctx.fillRect(width / 2 - 70, height / 2 + 38, 140 * Math.min(1, view.scorePauseMs / 2800), 5);
           }
         }}
       />

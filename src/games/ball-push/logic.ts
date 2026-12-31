@@ -132,7 +132,7 @@ function stepBallPush(state: BallPushState, dtMs: number): BallPushState {
     if (scores[0] >= state.targetGoals) {
       winnerId = turrets.find((t) => t.team === 0)?.id ?? turrets[0].id;
     } else {
-      scorePauseMs = 1500;
+      scorePauseMs = 2800;
       scoreOverlay = `💥 GOAL! ${scorer.toUpperCase()}`;
     }
   } else if (ball.y > H - 32) {
@@ -143,7 +143,7 @@ function stepBallPush(state: BallPushState, dtMs: number): BallPushState {
     if (scores[1] >= state.targetGoals) {
       winnerId = turrets.find((t) => t.team === 1)?.id ?? turrets[0].id;
     } else {
-      scorePauseMs = 1500;
+      scorePauseMs = 2800;
       scoreOverlay = `💥 GOAL! ${scorer.toUpperCase()}`;
     }
   }

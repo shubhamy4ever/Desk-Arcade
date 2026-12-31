@@ -5,7 +5,7 @@ import { createInitialCrocState, projectCroc, reduceCroc } from '../games/crocod
 import { createInitialTrafficState, reduceTraffic } from '../games/traffic-light/logic';
 import { createInitialSquaresState, makeCalibratedLayout, polygonArea, projectSquaresArea, reduceSquaresArea } from '../games/squares-area/logic';
 import { createInitialOrbitState, reduceOrbit } from '../games/orbit-rings/logic';
-import { createInitialGrabFishState, reduceGrabFish } from '../games/grab-the-fish/logic';
+import { createInitialGrabFishState, reduceGrabFish, type GrabFishState } from '../games/grab-the-fish/logic';
 import type { RoomPlayer } from '../types/protocol';
 
 const PLAYERS: RoomPlayer[] = [
@@ -83,10 +83,32 @@ describe('Batch 1 Accurate Rewrites (Games 1–7)', () => {
     expect(np.arcSpan).toBeLessThan(p.arcSpan);
   });
 
-  it('7. Grab the Fish: shoots paw & respects cooldown', () => {
+  it('7. Grab the Fish: one fish at a time (normal +1, bomb -2)', () => {
     let s = createInitialGrabFishState(PLAYERS, { goalFish: 3 }, () => 0.2);
+    expect(s.phase).toBe('waiting');
+    expect(s.currentFish).toBeNull();
+
+    // Normal fish: first player to snatch gets +1 and enters pause
+    s = { ...s, phase: 'active', currentFish: 'normal', fishTimerMs: 3000 };
     s = reduceGrabFish(s, { type: 'SHOOT_PAW' }, 'p1').state;
-    expect(s.players[0].pawTimerMs).toBeGreaterThan(0);
+    expect(s.players[0].score).toBe(1);
+    expect(s.phase).toBe('pause');
+
+    // Bomb fish: burns grabber for -2 (clamped >= 0) & stuns
+    let sb: GrabFishState = {
+      ...createInitialGrabFishState(PLAYERS, { goalFish: 5 }, () => 0.9),
+      phase: 'active',
+      currentFish: 'bomb',
+      fishTimerMs: 2000,
+    };
+    sb = {
+      ...sb,
+      players: sb.players.map((p, i) => (i === 1 ? { ...p, score: 3 } : p)),
+    };
+    sb = reduceGrabFish(sb, { type: 'SHOOT_PAW' }, 'p2').state;
+    expect(sb.players[1].score).toBe(1); // 3 - 2 = 1
+    expect(sb.players[1].stunnedUntilMs).toBeGreaterThan(0);
+    expect(sb.phase).toBe('pause');
   });
 });
 

@@ -147,7 +147,7 @@ function stepFootball(state: FootballState, dtMs: number): FootballState {
     if (scores[1] >= state.config.targetGoals || simTimeMs >= state.timeLimitMs) {
       winnerId = players.find((p) => p.team === 1)?.id ?? players[0].id;
     } else {
-      scorePauseMs = 1600;
+      scorePauseMs = 3000;
       scoreOverlay = `⚽ GOAL! ${scorer.toUpperCase()}`;
     }
   } else if (ball.x > W - 8 && inMouth) {
@@ -160,7 +160,7 @@ function stepFootball(state: FootballState, dtMs: number): FootballState {
     if (scores[0] >= state.config.targetGoals || simTimeMs >= state.timeLimitMs) {
       winnerId = players.find((p) => p.team === 0)?.id ?? players[0].id;
     } else {
-      scorePauseMs = 1600;
+      scorePauseMs = 3000;
       scoreOverlay = `⚽ GOAL! ${scorer.toUpperCase()}`;
     }
   } else {
