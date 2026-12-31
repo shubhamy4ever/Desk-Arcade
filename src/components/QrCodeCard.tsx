@@ -7,6 +7,8 @@ interface QrCodeCardProps {
   httpPort: number;
   selectedIp: string;
   onSelectIp: (ip: string) => void;
+  shareUrl?: string;
+  roomCode?: string;
 }
 
 export const QrCodeCard: React.FC<QrCodeCardProps> = ({
@@ -14,6 +16,8 @@ export const QrCodeCard: React.FC<QrCodeCardProps> = ({
   httpPort,
   selectedIp,
   onSelectIp,
+  shareUrl,
+  roomCode,
 }) => {
   const [dataUrl, setDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -25,7 +29,7 @@ export const QrCodeCard: React.FC<QrCodeCardProps> = ({
     };
   }, []);
 
-  const joinUrl = `http://${selectedIp}:${httpPort}`;
+  const joinUrl = shareUrl || `http://${selectedIp}:${httpPort}`;
 
   useEffect(() => {
     let active = true;
@@ -64,7 +68,11 @@ export const QrCodeCard: React.FC<QrCodeCardProps> = ({
     <div className="flex flex-col items-center gap-3">
       <div className="flex items-center gap-1.5 text-xs font-medium text-[#A3A7C0]">
         <Wifi className="h-3.5 w-3.5 text-[#34C77B]" />
-        <span>Scan to join on same Wi-Fi or Hotspot</span>
+        <span>
+          {roomCode
+            ? `Online Room Code: ${roomCode} (Works on iPhone & anywhere!)`
+            : 'Scan to join on same Wi-Fi or Hotspot'}
+        </span>
       </div>
 
       <div className="rounded-2xl bg-[#FAF7F2] p-2.5 shadow-lg">

@@ -34,9 +34,11 @@ export const App: React.FC = () => {
           onUpdateProfile={arcade.updateProfile}
           onUpdatePrefs={arcade.updatePrefs}
           onHost={arcade.hostRoom}
+          onHostOnline={arcade.hostOnlineRoom}
           onSolo={arcade.startSoloRoom}
           onPassAndPlay={arcade.startPassAndPlayRoom}
           onJoin={arcade.joinRoom}
+          onJoinOnline={arcade.joinOnlineRoom}
           onInvalidAddress={(msg) => arcade.pushToast(msg, 'error')}
         />
       );

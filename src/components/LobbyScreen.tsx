@@ -888,6 +888,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               httpPort={serverInfo.httpPort}
               selectedIp={selectedIp}
               onSelectIp={setSelectedIp}
+              shareUrl={serverInfo.shareUrl}
+              roomCode={serverInfo.roomCode}
             />
             <div className="rounded-xl bg-[#1A1B26] border border-white/[0.08] px-3 py-2 text-xs text-[#A3A7C0] text-center">
               Office Wi-Fi blocking phones? Switch on <strong className="text-[#F5F6FA]">Mobile Hotspot</strong> (Data off).

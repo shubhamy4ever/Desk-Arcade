@@ -1,0 +1,13 @@
+name = "desk-arcade-relay"
+main = "src/index.ts"
+compatibility_date = "2025-01-15"
+
+[[durable_objects.bindings]]
+name = "GAME_ROOM"
+class_name = "GameRoom"
+
+# SQLite-backed Durable Objects work on Cloudflare's 100% free tier!
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoom"]
+

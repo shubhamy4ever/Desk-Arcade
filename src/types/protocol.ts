@@ -173,7 +173,9 @@ export interface ServerInfo {
   primaryIp: string;
   httpPort: number;
   wsPort: number;
-  mode: 'android-native' | 'dev-relay' | 'guest';
+  mode: 'android-native' | 'dev-relay' | 'online' | 'guest';
+  roomCode?: string;
+  shareUrl?: string;
 }
 
 export const QUICK_REACTIONS = ['🔥', '😂', '💀', '👀', '👏'] as const;

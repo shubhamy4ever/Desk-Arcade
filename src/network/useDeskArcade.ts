@@ -36,7 +36,11 @@ import { playSound } from '../utils/sound';
 import { systemLog } from '../utils/systemLog';
 import { useGameStore } from '../store/gameStore';
 import { LocalPassAndPlayTransport } from './localPassAndPlayTransport';
-import { DeskArcadeTransport } from './transport';
+import {
+  DeskArcadeTransport,
+  generateOnlineRoomCode,
+  getOnlineRelayUrl,
+} from './transport';
 
 export type ConnectionRole = 'none' | 'host' | 'guest';
 export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
@@ -519,6 +523,97 @@ export function useDeskArcade() {
         roleRef.current = 'none';
         setStatus('idle');
         const message = err instanceof Error ? err.message : 'Could not join room.';
+        pushToast(message, 'error');
+      }
+    },
+    [ensureTransport, pushToast]
+  );
+
+  const hostOnlineRoom = useCallback(
+    async (customProfile?: PlayerProfile, customRelayUrl?: string) => {
+      const relayUrl = (customRelayUrl || getOnlineRelayUrl()).trim();
+      if (!relayUrl) {
+        pushToast(
+          'Online relay not deployed yet. Deploy cloudflare-relay/ and set VITE_ONLINE_RELAY_URL.',
+          'error'
+        );
+        return;
+      }
+      const activeProfile = customProfile || profileRef.current;
+      const normalized: PlayerProfile = {
+        ...activeProfile,
+        nickname: activeProfile.nickname.trim().slice(0, 18) || 'Player',
+      };
+      setProfileState(normalized);
+      saveProfile(normalized);
+
+      const roomCode = generateOnlineRoomCode();
+      setStatus('connecting');
+      setRole('host');
+      setIsSolo(false);
+      roleRef.current = 'host';
+
+      const initialRoom = createHostRoom(normalized, GAME_PLUGINS, 'chain-reaction');
+      initialRoom.roomCode = roomCode;
+      hostStateRef.current = initialRoom;
+      setRoomView(projectStateForPlayer(initialRoom, normalized.playerId, GAME_PLUGIN_MAP));
+
+      try {
+        const transport = ensureTransport();
+        const info = await transport.startOnlineHost(roomCode, relayUrl);
+        setServerInfo(info);
+        setStatus('connected');
+        pushToast(`Online Room ${roomCode} ready! Share the code or link.`, 'success');
+      } catch (err) {
+        hostStateRef.current = null;
+        setRoomView(null);
+        setRole('none');
+        roleRef.current = 'none';
+        setStatus('idle');
+        const message = err instanceof Error ? err.message : 'Could not start online room.';
+        pushToast(message, 'error');
+      }
+    },
+    [ensureTransport, pushToast]
+  );
+
+  const joinOnlineRoom = useCallback(
+    async (roomCode: string, customProfile?: PlayerProfile, customRelayUrl?: string) => {
+      const relayUrl = (customRelayUrl || getOnlineRelayUrl()).trim();
+      if (!relayUrl) {
+        pushToast(
+          'Online relay not deployed yet. Deploy cloudflare-relay/ and set VITE_ONLINE_RELAY_URL.',
+          'error'
+        );
+        return;
+      }
+      const cleanCode = roomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      if (cleanCode.length < 3) {
+        pushToast('Enter a valid 4-letter room code.', 'error');
+        return;
+      }
+      const activeProfile = customProfile || profileRef.current;
+      const normalized: PlayerProfile = {
+        ...activeProfile,
+        nickname: activeProfile.nickname.trim().slice(0, 18) || 'Player',
+      };
+      setProfileState(normalized);
+      saveProfile(normalized);
+
+      setStatus('connecting');
+      setRole('guest');
+      setIsSolo(false);
+      roleRef.current = 'guest';
+
+      try {
+        const transport = ensureTransport();
+        await transport.connectOnlineGuest(cleanCode, relayUrl);
+        pushToast(`Joining room ${cleanCode}…`, 'info');
+      } catch (err) {
+        setRole('none');
+        roleRef.current = 'none';
+        setStatus('idle');
+        const message = err instanceof Error ? err.message : 'Could not join online room.';
         pushToast(message, 'error');
       }
     },
@@ -1228,9 +1323,11 @@ export function useDeskArcade() {
       updateProfile,
       updatePrefs,
       hostRoom,
+      hostOnlineRoom,
       startSoloRoom,
       startPassAndPlayRoom,
       joinRoom,
+      joinOnlineRoom,
       leaveRoom,
       selectGame,
       updateGameConfig,
@@ -1278,9 +1375,11 @@ export function useDeskArcade() {
       updateProfile,
       updatePrefs,
       hostRoom,
+      hostOnlineRoom,
       startSoloRoom,
       startPassAndPlayRoom,
       joinRoom,
+      joinOnlineRoom,
       leaveRoom,
       selectGame,
       updateGameConfig,

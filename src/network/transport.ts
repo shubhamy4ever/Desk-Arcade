@@ -25,6 +25,21 @@ export function isAndroidNative(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
+export function getOnlineRelayUrl(): string {
+  const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    ?.VITE_ONLINE_RELAY_URL;
+  return (envUrl || '').trim().replace(/\/+$/, '');
+}
+
+export function generateOnlineRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 4; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
 export async function fetchRelayMeta(host: string, httpPort: number): Promise<{
   wsPort: number;
   httpPort: number;
@@ -157,6 +172,60 @@ export class DeskArcadeTransport {
     return { host, httpPort, wsPort };
   }
 
+  public async startOnlineHost(roomCode: string, relayUrl?: string): Promise<ServerInfo> {
+    const base = (relayUrl || getOnlineRelayUrl()).replace(/\/+$/, '');
+    if (!base) {
+      throw new Error('Online relay not configured (set VITE_ONLINE_RELAY_URL).');
+    }
+    const code = roomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    const shareUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}?room=${code}`
+        : `?room=${code}`;
+    this.closedManually = false;
+    this.role = 'host';
+    this.activeOnlineMeta = { mode: 'online', roomCode: code, shareUrl };
+
+    const info: ServerInfo = {
+      ips: [code],
+      primaryIp: code,
+      httpPort: 443,
+      wsPort: 443,
+      mode: 'online',
+      roomCode: code,
+      shareUrl,
+    };
+    this.callbacks.onServerInfo?.(info);
+    await this.connectWebSocket(`${base}/ws?room=${code}&role=host`);
+    return info;
+  }
+
+  public async connectOnlineGuest(roomCode: string, relayUrl?: string): Promise<{ roomCode: string }> {
+    const base = (relayUrl || getOnlineRelayUrl()).replace(/\/+$/, '');
+    if (!base) {
+      throw new Error('Online relay not configured (set VITE_ONLINE_RELAY_URL).');
+    }
+    const code = roomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    if (code.length < 3) {
+      throw new Error('Enter a valid 4-letter room code.');
+    }
+    this.closedManually = false;
+    this.role = 'guest';
+    this.activeOnlineMeta = { mode: 'online', roomCode: code };
+    this.callbacks.onServerInfo?.({
+      ips: [code],
+      primaryIp: code,
+      httpPort: 443,
+      wsPort: 443,
+      mode: 'online',
+      roomCode: code,
+    });
+    await this.connectWebSocket(`${base}/ws?room=${code}&role=guest`);
+    return { roomCode: code };
+  }
+
+  private activeOnlineMeta: { mode: 'online'; roomCode: string; shareUrl?: string } | null = null;
+
   private connectWebSocket(url: string): Promise<void> {
     this.clearReconnectTimer();
     this.targetWsUrl = url;
@@ -265,13 +334,25 @@ export class DeskArcadeTransport {
         this.callbacks.onOpen?.(this.role, msg.connectionId);
         break;
       case 'HOST_REGISTERED':
-        this.callbacks.onServerInfo?.({
-          ips: msg.ips,
-          primaryIp: msg.primaryIp,
-          httpPort: msg.httpPort,
-          wsPort: msg.wsPort,
-          mode: isAndroidNative() ? 'android-native' : 'dev-relay',
-        });
+        if (this.activeOnlineMeta) {
+          this.callbacks.onServerInfo?.({
+            ips: [this.activeOnlineMeta.roomCode],
+            primaryIp: this.activeOnlineMeta.roomCode,
+            httpPort: 443,
+            wsPort: 443,
+            mode: 'online',
+            roomCode: this.activeOnlineMeta.roomCode,
+            shareUrl: this.activeOnlineMeta.shareUrl,
+          });
+        } else {
+          this.callbacks.onServerInfo?.({
+            ips: msg.ips,
+            primaryIp: msg.primaryIp,
+            httpPort: msg.httpPort,
+            wsPort: msg.wsPort,
+            mode: isAndroidNative() ? 'android-native' : 'dev-relay',
+          });
+        }
         break;
       case 'CLIENT_CONNECTED':
         this.callbacks.onClientConnected?.(msg.connectionId);
@@ -333,6 +414,7 @@ export class DeskArcadeTransport {
   public async disconnect(stopNativeServer = false): Promise<void> {
     this.closedManually = true;
     this.targetWsUrl = null;
+    this.activeOnlineMeta = null;
     this.clearReconnectTimer();
     if (this.ws) {
       try {

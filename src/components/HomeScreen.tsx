@@ -8,6 +8,7 @@ import {
   Settings,
   Smartphone,
 } from 'lucide-react';
+import { getOnlineRelayUrl } from '../network/transport';
 import { parseHostAddress, type SavedRoomTarget, type UserPreferences } from '../network/storage';
 import type { PlayerProfile } from '../types/protocol';
 import { ModalShell } from './ModalShell';
@@ -22,9 +23,11 @@ interface HomeScreenProps {
   onUpdateProfile: (patch: Partial<PlayerProfile>) => void;
   onUpdatePrefs?: (patch: Partial<UserPreferences>) => void;
   onHost: (profile: PlayerProfile) => void;
+  onHostOnline?: (profile: PlayerProfile) => void;
   onSolo: (profile: PlayerProfile) => void;
   onPassAndPlay: (profile: PlayerProfile) => void;
   onJoin: (host: string, httpPort: number, wsPort?: number, profile?: PlayerProfile) => void;
+  onJoinOnline?: (roomCode: string, profile?: PlayerProfile) => void;
   onInvalidAddress: (msg: string) => void;
 }
 
@@ -36,20 +39,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onUpdateProfile,
   onUpdatePrefs,
   onHost,
+  onHostOnline,
   onSolo,
   onPassAndPlay,
   onJoin,
+  onJoinOnline,
   onInvalidAddress,
 }) => {
+  const onlineConfigured = Boolean(getOnlineRelayUrl());
+  const urlRoomCode = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const raw = new URLSearchParams(window.location.search).get('room') || '';
+    return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  }, []);
   const detectedOriginHost = useMemo(() => {
     if (typeof window === 'undefined') return null;
     const h = window.location.hostname;
     const p = Number(window.location.port) || (window.location.protocol === 'https:' ? 443 : 80);
     if (!h || h === 'localhost' || h === '127.0.0.1' || p === 5173) return null;
+    // Don't treat Cloudflare Pages / Vercel HTTPS domains as a local LAN server
+    if (h.endsWith('.pages.dev') || h.endsWith('.vercel.app') || h.endsWith('.github.io') || h.endsWith('.netlify.app')) {
+      return null;
+    }
     return { host: h, httpPort: p };
   }, []);
 
   const [joinInput, setJoinInput] = useState<string>(() => {
+    if (urlRoomCode) return urlRoomCode;
     if (detectedOriginHost) return `${detectedOriginHost.host}:${detectedOriginHost.httpPort}`;
     if (lastRoom) return `${lastRoom.host}:${lastRoom.httpPort}`;
     return '';
@@ -71,9 +87,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseHostAddress(joinInput);
+    const trimmed = joinInput.trim();
+    // 3–8 alphanumeric chars without dots/colons = Online Room Code!
+    if (/^[a-zA-Z0-9]{3,8}$/.test(trimmed) && onJoinOnline) {
+      setJoinOpen(false);
+      onJoinOnline(trimmed.toUpperCase(), ensureName());
+      return;
+    }
+    const parsed = parseHostAddress(trimmed);
     if (!parsed) {
-      onInvalidAddress('Enter a valid IP:Port (for example 192.168.43.1:8080).');
+      onInvalidAddress('Enter a 4-letter Room Code (e.g. K7P2) or LAN IP:Port (192.168.43.1:8080).');
       return;
     }
     setJoinOpen(false);
@@ -152,8 +175,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </span>
           </button>
 
-          {/* Prominent Warm Coral 3D CTA when live room detected */}
-          {detectedOriginHost && (
+          {/* Prominent CTA when an ?room=CODE invite link or local LAN host is detected */}
+          {urlRoomCode && onJoinOnline ? (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => onJoinOnline(urlRoomCode, ensureName())}
+              className="w-full rounded-2xl btn-3d-coral py-3.5 px-4 flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-60"
+            >
+              <span className="text-base font-bold">Join Online Room {urlRoomCode}</span>
+              <span className="text-[11px] font-mono opacity-85">
+                Invite link detected · works on iPhone &amp; Android
+              </span>
+            </button>
+          ) : detectedOriginHost ? (
             <button
               type="button"
               disabled={isBusy}
@@ -172,7 +207,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {detectedOriginHost.host}:{detectedOriginHost.httpPort}
               </span>
             </button>
-          )}
+          ) : onlineConfigured && onHostOnline ? (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => onHostOnline(ensureName())}
+              className="w-full rounded-2xl btn-3d-coral py-3.5 px-4 flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-60"
+            >
+              <span className="text-base font-bold">Host Online Room</span>
+              <span className="text-[11px] opacity-85">
+                Share 4-letter code · iPhone, Android &amp; PC
+              </span>
+            </button>
+          ) : null}
 
           {/* 2×2 Warm Tactile Play Mode Cards */}
           <div className="grid grid-cols-2 gap-3">
@@ -282,7 +329,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <input
               type="text"
               autoFocus
-              placeholder="192.168.43.1:8080"
+              placeholder="Room Code (K7P2) or 192.168.43.1:8080"
               value={joinInput}
               onChange={(e) => setJoinInput(e.target.value)}
               className="w-full rounded-xl bg-[#1A1B26] border border-white/[0.1] focus:border-[#FF6B4A] focus:outline-none px-3.5 py-2.5 text-sm font-mono text-white placeholder:text-[#6E728E]"
