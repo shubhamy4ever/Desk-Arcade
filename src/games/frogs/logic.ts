@@ -5,7 +5,7 @@ export interface LilyPad {
   x: number;
   y: number;
   r: number;
-  hasFly: boolean;
+  bug: 'none' | 'fly' | 'dragonfly';
 }
 
 export interface FrogPlayer {
@@ -15,39 +15,39 @@ export interface FrogPlayer {
   emoji: string;
   x: number;
   y: number;
-  angle: number;
   score: number;
-  lives: number;
+  dunkUntilMs: number;
 }
 
 export interface FrogPondState {
   players: FrogPlayer[];
   pads: LilyPad[];
-  targetScore: number;
+  simTimeMs: number;
+  timeLimitMs: number;
   lastSplash: boolean;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
 }
 
-export type FrogPondAction = { type: 'JUMP'; angle: number; power: number }; // power 0.3..1.0
+export type FrogPondAction =
+  | { type: 'JUMP'; angle: number; power: number } // 0.3..1.0
+  | { type: 'TICK_SIM'; dtMs?: number };
 
 function makePads(rng: () => number): LilyPad[] {
-  const spots: Array<[number, number]> = [
-    [160, 140],
-    [85, 85],
-    [235, 85],
-    [85, 195],
-    [235, 195],
-    [160, 62],
-    [160, 218],
+  const spots: Array<[number, number, number]> = [
+    [160, 140, 30], // large center pad
+    [82, 82, 24], [238, 82, 24],
+    [82, 198, 24], [238, 198, 24],
+    [160, 56, 23], [160, 224, 23],
+    [52, 140, 22], [268, 140, 22],
   ];
-  return spots.map(([x, y], i) => ({
+  return spots.map(([x, y, r], i) => ({
     id: i,
-    x: x + (rng() - 0.5) * 16,
-    y: y + (rng() - 0.5) * 14,
-    r: 26,
-    hasFly: i !== 0 && rng() < 0.55,
+    x: x + (rng() - 0.5) * 10,
+    y: y + (rng() - 0.5) * 10,
+    r,
+    bug: i === 0 ? 'none' : rng() < 0.25 ? 'dragonfly' : rng() < 0.6 ? 'fly' : 'none',
   }));
 }
 
@@ -66,15 +66,15 @@ export function createInitialFrogsState(
         emoji: p.emoji,
         x: pad.x,
         y: pad.y,
-        angle: 0,
         score: 0,
-        lives: 3,
+        dunkUntilMs: 0,
       };
     }),
     pads,
-    targetScore: 10,
+    simTimeMs: 0,
+    timeLimitMs: 45000,
     lastSplash: false,
-    lastBanner: 'Leap lily-pad to lily-pad, eat glowing flies (+2) & bump rivals!',
+    lastBanner: 'Hold LEAP to charge jump distance — release to catch flies (+1) & dragonflies (+2)!',
     winnerId: null,
     seq: 0,
   };
@@ -87,31 +87,47 @@ export function reduceFrogs(
   rng: () => number = Math.random
 ): { state: FrogPondState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
+
+  if (action.type === 'TICK_SIM') {
+    const dt = Math.max(8, Math.min(80, action.dtMs ?? 33.33));
+    const simTimeMs = state.simTimeMs + dt;
+    const winnerId =
+      simTimeMs >= state.timeLimitMs
+        ? [...state.players].sort((a, b) => b.score - a.score)[0]?.id ?? null
+        : null;
+    return { state: { ...state, simTimeMs, winnerId, seq: state.seq + 1 } };
+  }
+
   const idx = state.players.findIndex((p) => p.id === senderPlayerId);
   if (idx === -1) return { state, error: 'Unknown player.' };
-
   const players = state.players.map((p) => ({ ...p }));
   const pads = state.pads.map((pad) => ({ ...pad }));
   const me = players[idx];
+  if (state.simTimeMs < me.dunkUntilMs) return { state };
+
   const power = Math.max(0.3, Math.min(1, action.power));
-  const distJump = 45 + power * 95;
-  const nx = Math.max(24, Math.min(296, me.x + Math.cos(action.angle) * distJump));
-  const ny = Math.max(24, Math.min(256, me.y + Math.sin(action.angle) * distJump));
+  const distJump = 40 + power * 105;
+  const nx = Math.max(20, Math.min(300, me.x + Math.cos(action.angle) * distJump));
+  const ny = Math.max(20, Math.min(260, me.y + Math.sin(action.angle) * distJump));
 
   const landed = pads.find((pad) => Math.hypot(pad.x - nx, pad.y - ny) <= pad.r + 12);
-  let banner: string;
   let splash = false;
+  let banner: string;
 
   if (landed) {
     me.x = landed.x;
     me.y = landed.y;
-    let pts = 1;
-    if (landed.hasFly) {
-      pts += 2;
-      landed.hasFly = false;
-      banner = `🪰 YUM! ${me.nickname} caught a glowing fly (+3)!`;
+    let pts = 0;
+    if (landed.bug === 'dragonfly') {
+      pts = 2;
+      landed.bug = 'none';
+      banner = `✨ ${me.nickname} caught a golden dragonfly (+2)!`;
+    } else if (landed.bug === 'fly') {
+      pts = 1;
+      landed.bug = 'none';
+      banner = `🪰 ${me.nickname} caught a glowing fly (+1)!`;
     } else {
-      banner = `🐸 ${me.nickname} hopped onto a lily pad (+1)!`;
+      banner = `🐸 ${me.nickname} hopped safely!`;
     }
     // Knock rival frogs off crowded pad!
     for (const other of players) {
@@ -120,32 +136,33 @@ export function reduceFrogs(
         other.x = home.x;
         other.y = home.y;
         pts += 1;
-        banner = `💦 ${me.nickname} bumped ${other.nickname} off the pad!`;
+        banner = `💦 ${me.nickname} bumped ${other.nickname} off (+1)!`;
       }
     }
     me.score += pts;
-    // Respawn a fly randomly
-    if (!pads.some((p) => p.hasFly)) {
-      pads[Math.floor(rng() * pads.length)].hasFly = true;
+    // Respawn bugs so pond stays lively
+    if (pads.filter((p) => p.bug !== 'none').length < 3) {
+      const free = pads.filter((p) => p.bug === 'none');
+      if (free.length > 0) {
+        free[Math.floor(rng() * free.length)].bug = rng() < 0.25 ? 'dragonfly' : 'fly';
+      }
     }
   } else {
     splash = true;
-    me.lives = Math.max(1, me.lives - 1);
+    me.dunkUntilMs = state.simTimeMs + 1400; // 1.4s dunk penalty
     const home = pads[idx % pads.length];
     me.x = home.x;
     me.y = home.y;
-    banner = `💦 SPLASH! ${me.nickname} landed in open water!`;
+    banner = `💦 SPLASH! ${me.nickname} dunked into the pond (1.4s)!`;
   }
 
-  const won = me.score >= state.targetScore;
   return {
     state: {
       ...state,
       players,
       pads,
       lastSplash: splash,
-      lastBanner: won ? `🏆 ${me.nickname} rules the Frog Pond!` : banner,
-      winnerId: won ? me.id : null,
+      lastBanner: banner,
       seq: state.seq + 1,
     },
   };
@@ -158,20 +175,23 @@ export function getFrogsBotAction(
 ): FrogPondAction | null {
   if (state.winnerId) return null;
   const me = state.players.find((p) => p.id === botId);
-  if (!me) return null;
-  const candidates = state.pads.filter((p) => Math.hypot(p.x - me.x, p.y - me.y) > 25);
-  const flyPad = candidates.find((p) => p.hasFly);
+  if (!me || state.simTimeMs < me.dunkUntilMs) return { type: 'TICK_SIM', dtMs: 80 };
+  const others = state.pads.filter((p) => Math.hypot(p.x - me.x, p.y - me.y) > 25);
+  const bugPad = others.find((p) => p.bug === 'dragonfly') || others.find((p) => p.bug === 'fly');
   const target =
-    (difficulty === 'smart' && flyPad) ||
-    candidates[Math.floor(Math.random() * candidates.length)] ||
+    (difficulty !== 'chill' && bugPad) ||
+    others[Math.floor(Math.random() * others.length)] ||
     state.pads[0];
   const ang = Math.atan2(target.y - me.y, target.x - me.x);
   const distTo = Math.hypot(target.x - me.x, target.y - me.y);
-  const power = Math.max(0.3, Math.min(1, (distTo - 45) / 95));
-  return { type: 'JUMP', angle: ang, power };
+  const jitter = difficulty === 'smart' ? 0.04 : difficulty === 'normal' ? 0.14 : 0.35;
+  return {
+    type: 'JUMP',
+    angle: ang + (Math.random() - 0.5) * jitter,
+    power: Math.max(0.3, Math.min(1, (distTo - 40) / 105)),
+  };
 }
 
 export function projectFrogs(state: FrogPondState) {
   return state;
 }
-

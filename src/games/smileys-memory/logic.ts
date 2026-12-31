@@ -1,12 +1,18 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export interface SmileyConfig {
+  rounds: 3 | 5;
+}
+
+export const DEFAULT_SMILEY_CONFIG: SmileyConfig = { rounds: 3 };
+
 export interface SmileyShuffleState {
+  config: SmileyConfig;
   phase: 'show' | 'shuffle' | 'pick' | 'reveal' | 'finished';
   round: number;
   maxRounds: number;
   players: Array<{ id: string; nickname: string; color: string; emoji: string; score: number }>;
-  // cupOrder[slot] = owner playerId (or null for decoy cup)
-  cupOrder: Array<string | null>;
+  cupOrder: Array<string | null>; // owner playerId or null decoy
   swaps: Array<[number, number]>;
   picks: Record<string, number>;
   lastBanner: string;
@@ -25,12 +31,12 @@ function setupRound(
   round: number,
   rng: () => number
 ): { cupOrder: Array<string | null>; swaps: Array<[number, number]> } {
-  const numCups = Math.max(4, players.length + 1);
-  const initial: Array<string | null> = Array.from({ length: numCups }, (_, i) =>
+  const numCups = Math.min(8, Math.max(5, players.length + 1 + round));
+  const cupOrder: Array<string | null> = Array.from({ length: numCups }, (_, i) =>
     i < players.length ? players[i].id : null
   );
-  const cupOrder = [...initial];
-  const swapCount = 4 + round * 2;
+  const swapCounts = [7, 11, 15, 17, 19];
+  const swapCount = swapCounts[Math.min(swapCounts.length - 1, round - 1)];
   const swaps: Array<[number, number]> = [];
   for (let i = 0; i < swapCount; i++) {
     const a = Math.floor(rng() * numCups);
@@ -46,9 +52,15 @@ function setupRound(
 
 export function createInitialSmileyState(
   roomPlayers: RoomPlayer[],
-  rng: () => number = Math.random
+  rngOrConfig: (() => number) | SmileyConfig = DEFAULT_SMILEY_CONFIG,
+  maybeRng?: () => number
 ): SmileyShuffleState {
-  const players = roomPlayers.map((p) => ({
+  const rng = typeof rngOrConfig === 'function' ? rngOrConfig : maybeRng ?? Math.random;
+  const config: SmileyConfig =
+    typeof rngOrConfig === 'object' && rngOrConfig?.rounds === 5
+      ? { rounds: 5 }
+      : { rounds: 3 };
+  const players = roomPlayers.slice(0, 4).map((p) => ({
     id: p.playerId,
     nickname: p.nickname,
     color: p.color,
@@ -57,14 +69,15 @@ export function createInitialSmileyState(
   }));
   const { cupOrder, swaps } = setupRound(players, 1, rng);
   return {
+    config,
     phase: 'show',
     round: 1,
-    maxRounds: 5,
+    maxRounds: config.rounds,
     players,
     cupOrder,
     swaps,
     picks: {},
-    lastBanner: 'Memorize your smiley slot before the cups shuffle!',
+    lastBanner: 'MEMORIZE YOUR SMILEY before the shells flip!',
     winnerId: null,
     seq: 0,
   };
@@ -84,7 +97,7 @@ export function reduceSmiley(
       state: {
         ...state,
         phase: 'shuffle',
-        lastBanner: 'Shuffling... keep your eyes locked!',
+        lastBanner: `Shuffling (${state.swaps.length} swaps) — eyes locked!`,
         seq: state.seq + 1,
       },
     };
@@ -95,7 +108,7 @@ export function reduceSmiley(
       state: {
         ...state,
         phase: 'pick',
-        lastBanner: 'Tap the cup hiding YOUR smiley colour!',
+        lastBanner: 'Tap the shell hiding YOUR smiley colour!',
         seq: state.seq + 1,
       },
     };
@@ -112,24 +125,23 @@ export function reduceSmiley(
         cupOrder,
         swaps,
         picks: {},
-        lastBanner: `Round ${nextRound} — Watch closely!`,
+        lastBanner: `Round ${nextRound} — MEMORIZE YOUR SMILEY!`,
         seq: state.seq + 1,
       },
     };
   }
 
-  if (state.phase !== 'pick') return { state, error: 'Wait for cups to stop shuffling.' };
+  if (state.phase !== 'pick') return { state, error: 'Wait for shuffling to finish.' };
   if (state.picks[senderPlayerId] !== undefined) return { state, error: 'Already picked.' };
   const picks = { ...state.picks, [senderPlayerId]: action.slot };
   if (!state.players.every((p) => picks[p.id] !== undefined)) {
     return { state: { ...state, picks, seq: state.seq + 1 } };
   }
 
-  const players = state.players.map((p) => {
-    const pickedSlot = picks[p.id];
-    const hit = state.cupOrder[pickedSlot] === p.id;
-    return { ...p, score: p.score + (hit ? 1 : 0) };
-  });
+  const players = state.players.map((p) => ({
+    ...p,
+    score: p.score + (state.cupOrder[picks[p.id]] === p.id ? 1 : 0),
+  }));
   const done = state.round >= state.maxRounds;
   const winnerId = done
     ? [...players].sort((a, b) => b.score - a.score)[0]?.id ?? null
@@ -140,7 +152,7 @@ export function reduceSmiley(
       players,
       picks,
       phase: done ? 'finished' : 'reveal',
-      lastBanner: done ? 'Final cups revealed!' : 'Round revealed — check who kept track!',
+      lastBanner: done ? 'Final shells revealed!' : 'Shells flipped — check who tracked accurately!',
       winnerId,
       seq: state.seq + 1,
     },
@@ -156,10 +168,11 @@ export function getSmileyBotAction(
   if (state.phase === 'shuffle') return { type: 'START_PICK' };
   if (state.phase === 'reveal') return { type: 'NEXT_ROUND' };
   if (state.phase === 'pick' && state.picks[botId] === undefined) {
+    const slipRate = difficulty === 'smart' ? 0.015 : difficulty === 'normal' ? 0.05 : 0.12;
+    const stayProb = Math.pow(1 - slipRate, state.swaps.length);
     const correctSlot = state.cupOrder.indexOf(botId);
-    const acc = difficulty === 'smart' ? 0.85 : difficulty === 'normal' ? 0.58 : 0.3;
     const slot =
-      correctSlot >= 0 && Math.random() < acc
+      correctSlot >= 0 && Math.random() < stayProb
         ? correctSlot
         : Math.floor(Math.random() * state.cupOrder.length);
     return { type: 'PICK', slot };
@@ -168,6 +181,7 @@ export function getSmileyBotAction(
 }
 
 export function projectSmiley(state: SmileyShuffleState) {
+  // SECURITY: Completely mask cup owners during shuffle & pick!
   return {
     ...state,
     cupOrder:
@@ -176,4 +190,3 @@ export function projectSmiley(state: SmileyShuffleState) {
         : state.cupOrder,
   };
 }
-

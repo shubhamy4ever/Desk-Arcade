@@ -13,6 +13,8 @@ export interface MemoryCardsState {
   config: MemoryCardsConfig;
   cards: Array<{ icon: string; matched: boolean; matchedBy: string | null }>;
   revealed: number[];
+  mismatchLockUntilMs: number;
+  knownByBot: Record<string, Array<{ idx: number; icon: string }>>; // bot memory buffer
   players: Array<{ id: string; nickname: string; color: string; emoji: string; score: number; team: 0 | 1 }>;
   turnIndex: number;
   lastBanner: string;
@@ -20,7 +22,9 @@ export interface MemoryCardsState {
   seq: number;
 }
 
-export type MemoryCardsAction = { type: 'FLIP'; index: number };
+export type MemoryCardsAction =
+  | { type: 'FLIP'; index: number }
+  | { type: 'HIDE_MISMATCH' };
 
 export function createInitialMemoryState(
   roomPlayers: RoomPlayer[],
@@ -38,7 +42,9 @@ export function createInitialMemoryState(
     config: safe,
     cards: deck.map((icon) => ({ icon, matched: false, matchedBy: null })),
     revealed: [],
-    players: roomPlayers.map((p, i) => ({
+    mismatchLockUntilMs: 0,
+    knownByBot: {},
+    players: roomPlayers.slice(0, 4).map((p, i) => ({
       id: p.playerId,
       nickname: p.nickname,
       color: p.color,
@@ -47,10 +53,25 @@ export function createInitialMemoryState(
       team: (i % 2) as 0 | 1,
     })),
     turnIndex: 0,
-    lastBanner: 'Flip 2 cards — matching pairs score +1 and grant an extra turn!',
+    lastBanner: 'Flip 2 cards — matching pairs score +1 and grant another turn!',
     winnerId: null,
     seq: 0,
   };
+}
+
+function recordSighting(
+  knownByBot: MemoryCardsState['knownByBot'],
+  players: MemoryCardsState['players'],
+  idx: number,
+  icon: string
+): MemoryCardsState['knownByBot'] {
+  const next = { ...knownByBot };
+  for (const p of players) {
+    const list = (next[p.id] || []).filter((x) => x.idx !== idx);
+    list.push({ idx, icon });
+    next[p.id] = list.slice(-14); // keep up to smart capacity
+  }
+  return next;
 }
 
 export function reduceMemoryCards(
@@ -59,34 +80,59 @@ export function reduceMemoryCards(
   senderPlayerId: string
 ): { state: MemoryCardsState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
-  const cur = state.players[state.turnIndex];
-  if (!cur || cur.id !== senderPlayerId) return { state, error: 'Not your turn.' };
-  const card = state.cards[action.index];
-  if (!card || card.matched || state.revealed.includes(action.index)) {
-    return { state, error: 'Card already flipped.' };
-  }
 
-  // If 2 mismatched cards were showing, clear them on the new flip
-  const baseRevealed = state.revealed.length === 2 ? [] : state.revealed;
-  const revealed = [...baseRevealed, action.index];
-
-  if (revealed.length < 2) {
+  if (action.type === 'HIDE_MISMATCH') {
+    if (state.revealed.length !== 2) return { state };
+    const nextTurn = (state.turnIndex + 1) % state.players.length;
     return {
       state: {
         ...state,
-        revealed,
+        revealed: [],
+        mismatchLockUntilMs: 0,
+        turnIndex: nextTurn,
+        lastBanner: `${state.players[nextTurn]?.nickname}'s turn!`,
         seq: state.seq + 1,
       },
     };
   }
 
+  const cur = state.players[state.turnIndex];
+  if (!cur || cur.id !== senderPlayerId) return { state, error: 'Not your turn.' };
+  if (state.revealed.length === 2) return { state, error: 'Cards closing — wait a moment.' };
+  const card = state.cards[action.index];
+  if (!card || card.matched || state.revealed.includes(action.index)) {
+    return { state, error: 'Card already flipped.' };
+  }
+
+  const knownByBot = recordSighting(state.knownByBot, state.players, action.index, card.icon);
+  const revealed = [...state.revealed, action.index];
+
+  if (revealed.length < 2) {
+    return {
+      state: { ...state, revealed, knownByBot, seq: state.seq + 1 },
+    };
+  }
+
   const [a, b] = revealed;
   const isMatch = state.cards[a].icon === state.cards[b].icon;
+  if (!isMatch) {
+    return {
+      state: {
+        ...state,
+        revealed,
+        knownByBot,
+        mismatchLockUntilMs: Date.now() + 950,
+        lastBanner: 'No match — memorize both positions!',
+        seq: state.seq + 1,
+      },
+    };
+  }
+
   const cards = state.cards.map((c, idx) =>
-    isMatch && (idx === a || idx === b) ? { ...c, matched: true, matchedBy: cur.id } : c
+    idx === a || idx === b ? { ...c, matched: true, matchedBy: cur.id } : c
   );
   const players = state.players.map((p) =>
-    p.id === cur.id && isMatch ? { ...p, score: p.score + 1 } : p
+    p.id === cur.id ? { ...p, score: p.score + 1 } : p
   );
   const allMatched = cards.every((c) => c.matched);
   let winnerId: string | null = null;
@@ -99,18 +145,15 @@ export function reduceMemoryCards(
       winnerId = [...players].sort((x, y) => y.score - x.score)[0]?.id ?? null;
     }
   }
-  const nextTurn = isMatch ? state.turnIndex : (state.turnIndex + 1) % players.length;
 
   return {
     state: {
       ...state,
       cards,
-      revealed: isMatch ? [] : revealed,
+      revealed: [],
+      knownByBot,
       players,
-      turnIndex: winnerId ? state.turnIndex : nextTurn,
-      lastBanner: isMatch
-        ? `✨ MATCH! ${cur.nickname} found ${state.cards[a].icon} (+1 & extra turn!)`
-        : `No match — ${players[nextTurn]?.nickname}'s turn.`,
+      lastBanner: `✨ MATCH! ${cur.nickname} found ${state.cards[a].icon} (+1 & extra turn!)`,
       winnerId,
       seq: state.seq + 1,
     },
@@ -120,19 +163,50 @@ export function reduceMemoryCards(
 export function getMemoryBotAction(
   state: MemoryCardsState,
   botId: string,
-  _difficulty: BotDifficulty = 'normal'
+  difficulty: BotDifficulty = 'normal'
 ): MemoryCardsAction | null {
-  if (state.winnerId || state.players[state.turnIndex]?.id !== botId) return null;
+  if (state.winnerId) return null;
+  if (state.revealed.length === 2) return { type: 'HIDE_MISMATCH' };
+  if (state.players[state.turnIndex]?.id !== botId) return null;
+
   const hidden = state.cards
     .map((c, idx) => ({ c, idx }))
     .filter((x) => !x.c.matched && !state.revealed.includes(x.idx));
   if (hidden.length === 0) return null;
+
+  const cap = difficulty === 'smart' ? 14 : difficulty === 'normal' ? 7 : 3;
+  const mem = (state.knownByBot[botId] || [])
+    .slice(-cap)
+    .filter((m) => !state.cards[m.idx].matched && !state.revealed.includes(m.idx));
+
+  // If 1 card is flipped, check memory for its exact match!
+  if (state.revealed.length === 1) {
+    const firstIcon = state.cards[state.revealed[0]].icon;
+    const hit = mem.find((m) => m.icon === firstIcon);
+    if (hit) return { type: 'FLIP', index: hit.idx };
+  }
+
+  // Otherwise check for any known pair in memory
+  for (let i = 0; i < mem.length; i++) {
+    for (let j = i + 1; j < mem.length; j++) {
+      if (mem[i].icon === mem[j].icon) {
+        return { type: 'FLIP', index: mem[i].idx };
+      }
+    }
+  }
+
   return { type: 'FLIP', index: hidden[Math.floor(Math.random() * hidden.length)].idx };
 }
 
 export function projectMemoryCards(state: MemoryCardsState) {
   return {
-    ...state,
+    config: state.config,
+    revealed: state.revealed,
+    mismatchLockUntilMs: state.mismatchLockUntilMs,
+    players: state.players,
+    turnIndex: state.turnIndex,
+    lastBanner: state.lastBanner,
+    winnerId: state.winnerId,
     cards: state.cards.map((c, idx) => ({
       matched: c.matched,
       matchedBy: c.matchedBy,
@@ -140,4 +214,3 @@ export function projectMemoryCards(state: MemoryCardsState) {
     })),
   };
 }
-

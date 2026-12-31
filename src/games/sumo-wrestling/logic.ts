@@ -19,6 +19,7 @@ export interface SumoWrestler {
   vy: number;
   angle: number;
   radius: number;
+  charging: boolean;
   alive: boolean;
   wins: number;
 }
@@ -27,21 +28,22 @@ export interface SumoState {
   config: SumoConfig;
   wrestlers: SumoWrestler[];
   ringRadius: number;
-  maxRingRadius: number;
   round: number;
-  tickCount: number;
-  lastCollisionAt: number;
+  simTimeMs: number;
+  lastCollisionSeq: number;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
 }
 
 export type SumoAction =
-  | { type: 'CHARGE'; angle?: number }
-  | { type: 'STEP_SIM' };
+  | { type: 'CHARGE_DOWN'; angle?: number }
+  | { type: 'CHARGE_UP' }
+  | { type: 'STEP_SIM'; dtMs?: number };
 
 const CENTER = 160;
 const BASE_RING = 132;
+const SPIN_RATE = 2.4; // rad/s clockwise when NOT holding
 
 function spawnWrestlers(
   existing: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; wins: number }>
@@ -55,8 +57,9 @@ function spawnWrestlers(
       y: CENTER + Math.sin(ang) * 58,
       vx: 0,
       vy: 0,
-      angle: ang + Math.PI, // face inward!
+      angle: ang + Math.PI,
       radius: 19,
+      charging: false,
       alive: true,
     };
   });
@@ -66,7 +69,10 @@ export function createInitialSumoState(
   roomPlayers: RoomPlayer[],
   config: SumoConfig = DEFAULT_SUMO_CONFIG
 ): SumoState {
-  const safe = { ...DEFAULT_SUMO_CONFIG, ...config };
+  const safe: SumoConfig = {
+    teams2v2: Boolean(config?.teams2v2),
+    bestOf: config?.bestOf === 5 ? 5 : 3,
+  };
   const base = roomPlayers.slice(0, 4).map((p, i) => ({
     id: p.playerId,
     nickname: p.nickname,
@@ -79,36 +85,41 @@ export function createInitialSumoState(
     config: safe,
     wrestlers: spawnWrestlers(base),
     ringRadius: BASE_RING,
-    maxRingRadius: BASE_RING,
     round: 1,
-    tickCount: 0,
-    lastCollisionAt: 0,
-    lastBanner: 'Hold or tap CHARGE to shove rivals out of the tatami ring!',
+    simTimeMs: 0,
+    lastCollisionSeq: 0,
+    lastBanner: 'Hold CHARGE to run straight forward — release to spin clockwise!',
     winnerId: null,
     seq: 0,
   };
 }
 
-function stepPhysics(state: SumoState): SumoState {
+function stepPhysics(state: SumoState, dtMs: number): SumoState {
+  const dt = Math.max(8, Math.min(80, dtMs));
+  const dtSec = dt / 1000;
+  const simTimeMs = state.simTimeMs + dt;
+  const ringRadius =
+    simTimeMs > 22000 ? Math.max(66, BASE_RING - ((simTimeMs - 22000) / 1000) * 6.5) : BASE_RING;
   const wrestlers = state.wrestlers.map((w) => ({ ...w }));
-  const tickCount = state.tickCount + 1;
-  // Slowly shrink ring after tick 40
-  const ringRadius = tickCount > 40 ? Math.max(66, BASE_RING - (tickCount - 40) * 0.65) : BASE_RING;
-  let lastCollisionAt = state.lastCollisionAt;
+  let lastCollisionSeq = state.lastCollisionSeq;
+  const seq = state.seq + 1;
 
-  // Move & apply friction + auto-rotation
   for (const w of wrestlers) {
     if (!w.alive) continue;
-    w.x += w.vx;
-    w.y += w.vy;
-    w.vx *= 0.86;
-    w.vy *= 0.86;
-    if (Math.hypot(w.vx, w.vy) < 1.2) {
-      w.angle = (w.angle + 0.14) % (Math.PI * 2);
+    if (w.charging) {
+      w.vx += Math.cos(w.angle) * 420 * dtSec;
+      w.vy += Math.sin(w.angle) * 420 * dtSec;
+    } else {
+      w.angle = (w.angle + SPIN_RATE * dtSec) % (Math.PI * 2);
     }
+    w.x += w.vx * dtSec;
+    w.y += w.vy * dtSec;
+    const damp = Math.pow(0.08, dtSec);
+    w.vx *= damp;
+    w.vy *= damp;
   }
 
-  // Elastic circle-circle collisions
+  // Elastic circle collisions (restitution ~0.65)
   for (let i = 0; i < wrestlers.length; i++) {
     for (let j = i + 1; j < wrestlers.length; j++) {
       const a = wrestlers[i];
@@ -121,98 +132,76 @@ function stepPhysics(state: SumoState): SumoState {
       if (d > 0 && d < minD) {
         const nx = dx / d;
         const ny = dy / d;
-        const overlap = (minD - d) * 0.55;
-        a.x -= nx * overlap;
-        a.y -= ny * overlap;
-        b.x += nx * overlap;
-        b.y += ny * overlap;
+        const ov = (minD - d) * 0.55;
+        a.x -= nx * ov;
+        a.y -= ny * ov;
+        b.x += nx * ov;
+        b.y += ny * ov;
 
-        const rvx = b.vx - a.vx;
-        const rvy = b.vy - a.vy;
-        const vn = rvx * nx + rvy * ny;
+        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
         if (vn < 0) {
-          const impulse = -1.65 * vn;
-          a.vx -= nx * impulse;
-          a.vy -= ny * impulse;
-          b.vx += nx * impulse;
-          b.vy += ny * impulse;
+          const imp = -1.65 * vn * 0.5;
+          a.vx -= nx * imp;
+          a.vy -= ny * imp;
+          b.vx += nx * imp;
+          b.vy += ny * imp;
         }
-        // Knockback juice
-        a.vx -= nx * 3.5;
-        a.vy -= ny * 3.5;
-        b.vx += nx * 3.5;
-        b.vy += ny * 3.5;
-        lastCollisionAt = tickCount;
+        // Charging attacker bonus knockback
+        if (a.charging) { b.vx += nx * 130; b.vy += ny * 130; }
+        if (b.charging) { a.vx -= nx * 130; a.vy -= ny * 130; }
+        lastCollisionSeq = seq;
       }
     }
   }
 
-  // Check ring-out eliminations
+  // Ring-out check
   let banner = state.lastBanner;
   for (const w of wrestlers) {
     if (!w.alive) continue;
-    const distFromCenter = Math.hypot(w.x - CENTER, w.y - CENTER);
-    if (distFromCenter > ringRadius + 4) {
+    if (Math.hypot(w.x - CENTER, w.y - CENTER) > ringRadius + 4) {
       w.alive = false;
-      banner = `💥 ${w.nickname} was knocked out of the ring!`;
+      banner = `💥 ${w.nickname} knocked out of the Dohyo!`;
     }
   }
 
   const alive = wrestlers.filter((w) => w.alive);
   const teamsAlive = new Set(alive.map((w) => w.team));
   const roundDone =
-    state.config.teams2v2 && wrestlers.length >= 4
-      ? teamsAlive.size <= 1
-      : alive.length <= 1;
+    state.config.teams2v2 && wrestlers.length >= 4 ? teamsAlive.size <= 1 : alive.length <= 1;
 
   if (!roundDone) {
-    return {
-      ...state,
-      wrestlers,
-      ringRadius,
-      tickCount,
-      lastCollisionAt,
-      lastBanner: banner,
-      seq: state.seq + 1,
-    };
+    return { ...state, wrestlers, ringRadius, simTimeMs, lastCollisionSeq, lastBanner: banner, seq };
   }
 
-  // Award round win(s)
   const winners = alive.length > 0 ? alive : [wrestlers[0]];
   const winTeam = winners[0].team;
-  const updatedBase = wrestlers.map((w) => {
-    const won =
-      state.config.teams2v2 && wrestlers.length >= 4
-        ? w.team === winTeam
-        : w.id === winners[0].id;
-    return { ...w, wins: w.wins + (won ? 1 : 0) };
-  });
-
+  const updated = wrestlers.map((w) => ({
+    ...w,
+    wins: w.wins + ((state.config.teams2v2 && wrestlers.length >= 4 ? w.team === winTeam : w.id === winners[0].id) ? 1 : 0),
+  }));
   const needed = Math.ceil(state.config.bestOf / 2);
-  const champ = updatedBase.find((w) => w.wins >= needed);
+  const champ = updated.find((w) => w.wins >= needed);
   if (champ) {
     return {
       ...state,
-      wrestlers: updatedBase,
+      wrestlers: updated,
       ringRadius,
-      tickCount,
-      lastCollisionAt,
-      lastBanner: `🏆 ${champ.nickname} wins the Sumo Championship!`,
+      simTimeMs,
+      lastCollisionSeq,
+      lastBanner: `🏆 ${champ.nickname} wins Sumo Wrestling!`,
       winnerId: champ.id,
-      seq: state.seq + 1,
+      seq,
     };
   }
-
-  // Next round immediately
   return {
     ...state,
-    wrestlers: spawnWrestlers(updatedBase),
+    wrestlers: spawnWrestlers(updated),
     ringRadius: BASE_RING,
     round: state.round + 1,
-    tickCount: 0,
-    lastCollisionAt,
-    lastBanner: `Round ${state.round} → ${winners[0].nickname}! Next bout starts!`,
-    seq: state.seq + 1,
+    simTimeMs: 0,
+    lastCollisionSeq,
+    lastBanner: `Round ${state.round} → ${winners[0].nickname}! Next bout!`,
+    seq,
   };
 }
 
@@ -222,21 +211,24 @@ export function reduceSumo(
   senderPlayerId: string
 ): { state: SumoState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
-
-  if (action.type === 'STEP_SIM') {
-    return { state: stepPhysics(state) };
-  }
+  if (action.type === 'STEP_SIM') return { state: stepPhysics(state, action.dtMs ?? 33.33) };
 
   const wrestlers = state.wrestlers.map((w) => ({ ...w }));
   const me = wrestlers.find((w) => w.id === senderPlayerId);
-  if (!me || !me.alive) return { state, error: 'You are out this round!' };
+  if (!me || !me.alive) return { state, error: 'Out this round!' };
 
+  if (action.type === 'CHARGE_UP') {
+    me.charging = false;
+    return { state: { ...state, wrestlers, seq: state.seq + 1 } };
+  }
+
+  // Initial press: explosive burst shove impulse + start charging
   const dir = action.angle !== undefined ? action.angle : me.angle;
   me.angle = dir;
-  me.vx += Math.cos(dir) * 18;
-  me.vy += Math.sin(dir) * 18;
-
-  return { state: stepPhysics({ ...state, wrestlers }) };
+  me.charging = true;
+  me.vx += Math.cos(dir) * 240;
+  me.vy += Math.sin(dir) * 240;
+  return { state: stepPhysics({ ...state, wrestlers }, 33) };
 }
 
 export function getSumoBotAction(
@@ -246,18 +238,17 @@ export function getSumoBotAction(
 ): SumoAction | null {
   if (state.winnerId) return null;
   const me = state.wrestlers.find((w) => w.id === botId);
-  if (!me || !me.alive) return null;
+  if (!me || !me.alive) return { type: 'STEP_SIM', dtMs: 50 };
   const foes = state.wrestlers.filter(
     (w) => w.alive && w.id !== botId && (!state.config.teams2v2 || w.team !== me.team)
   );
-  if (foes.length === 0) return { type: 'STEP_SIM' };
+  if (foes.length === 0) return { type: 'STEP_SIM', dtMs: 50 };
   const target = foes[0];
-  const exactAng = Math.atan2(target.y - me.y, target.x - me.x);
-  const spread = difficulty === 'smart' ? 0.1 : difficulty === 'normal' ? 0.35 : 0.7;
-  return { type: 'CHARGE', angle: exactAng + (Math.random() - 0.5) * spread };
+  const ang = Math.atan2(target.y - me.y, target.x - me.x);
+  const spread = difficulty === 'smart' ? 0.12 : difficulty === 'normal' ? 0.35 : 0.7;
+  return { type: 'CHARGE_DOWN', angle: ang + (Math.random() - 0.5) * spread };
 }
 
 export function projectSumo(state: SumoState) {
   return state;
 }
-

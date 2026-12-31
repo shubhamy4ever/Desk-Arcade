@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
 import {
   ArcadeCanvas,
@@ -59,44 +59,51 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
   const particlesRef = useRef(new ParticleSystem(150, 12));
   const shakeRef = useRef(new ScreenShakeController());
   const hitStopRef = useRef(new HitStopController());
-  const lastColRef = useRef(view.lastCollisionAt);
+  const lastColRef = useRef(0);
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM' }), 180);
+    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
   useEffect(() => {
-    if (view.lastCollisionAt !== lastColRef.current && view.lastCollisionAt > 0) {
-      lastColRef.current = view.lastCollisionAt;
+    if (view.lastCollisionSeq !== lastColRef.current && view.lastCollisionSeq > 0) {
+      lastColRef.current = view.lastCollisionSeq;
       playSfx('hit');
-      shakeRef.current.kick(10);
       hitStopRef.current.trigger(0.035);
+      shakeRef.current.kick(10);
       particlesRef.current.spawnShockwave(160, 160, '#FBBF24', 90);
       particlesRef.current.burstDust(160, 160, '#FDE68A', 12);
     }
-  }, [view.lastCollisionAt]);
-
-  const handleCharge = useCallback(() => {
-    if (view.winnerId) return;
-    playSfx('bounce');
-    dispatch({ type: 'CHARGE' });
-  }, [view.winnerId, dispatch]);
+  }, [view.lastCollisionSeq]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
-        handleCharge();
+        playSfx('bounce');
+        dispatch({ type: 'CHARGE_DOWN' });
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [handleCharge]);
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        dispatch({ type: 'CHARGE_UP' });
+      }
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, [dispatch]);
+
+  const shrinking = view.simTimeMs > 22000;
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-3 px-3 pb-4 w-full max-w-lg mx-auto">
+    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
         {view.wrestlers.map((w) => (
           <div
@@ -115,52 +122,36 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
       </div>
 
       <div className="w-full rounded-2xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-center text-xs font-bold text-amber-100">
-        Round {view.round} · {view.lastBanner}
+        Round {view.round} {shrinking ? '· ⚠️ RING SHRINKING!' : ''} · {view.lastBanner}
       </div>
 
       <ArcadeCanvas
         logicalWidth={320}
         logicalHeight={320}
-        className="w-full max-w-[340px] aspect-square rounded-3xl border border-amber-500/40 bg-[#1A130D]"
-        onClick={handleCharge}
+        className="w-full max-w-[330px] aspect-square rounded-3xl border border-amber-500/40 bg-[#1A130D]"
         onFrame={({ ctx, width, height, dt }) => {
           hitStopRef.current.update(dt);
           ctx.clearRect(0, 0, width, height);
-
           ctx.save();
           shakeRef.current.update(dt);
           shakeRef.current.apply(ctx);
 
-          // Tatami mat background
           ctx.fillStyle = '#291D12';
           ctx.fillRect(0, 0, width, height);
 
-          // Shrinking Sumo Dohyo Ring
           ctx.fillStyle = '#D6A468';
           ctx.beginPath();
           ctx.arc(160, 160, view.ringRadius, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#7C2D12';
-          ctx.lineWidth = 8;
+          ctx.strokeStyle = shrinking ? '#EF4444' : '#7C2D12';
+          ctx.lineWidth = shrinking ? 10 : 8;
           ctx.stroke();
 
-          // Inner starting lines
-          ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(138, 146);
-          ctx.lineTo(138, 174);
-          ctx.moveTo(182, 146);
-          ctx.lineTo(182, 174);
-          ctx.stroke();
-
-          // Render Wrestlers
           for (const w of view.wrestlers) {
             if (!w.alive) continue;
-            // Facing indicator arrow
-            const ax = w.x + Math.cos(w.angle) * (w.radius + 10);
-            const ay = w.y + Math.sin(w.angle) * (w.radius + 10);
-            ctx.strokeStyle = w.color;
+            const ax = w.x + Math.cos(w.angle) * (w.radius + 11);
+            const ay = w.y + Math.sin(w.angle) * (w.radius + 11);
+            ctx.strokeStyle = w.charging ? '#FFFFFF' : w.color;
             ctx.lineWidth = 4;
             ctx.beginPath();
             ctx.moveTo(w.x, w.y);
@@ -190,10 +181,19 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
       <button
         type="button"
         disabled={Boolean(view.winnerId)}
-        onClick={handleCharge}
-        className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] py-4 text-base font-black text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.3)] cursor-pointer"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          playSfx('bounce');
+          dispatch({ type: 'CHARGE_DOWN' });
+        }}
+        onPointerUp={(e) => {
+          e.preventDefault();
+          dispatch({ type: 'CHARGE_UP' });
+        }}
+        onPointerCancel={() => dispatch({ type: 'CHARGE_UP' })}
+        className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] py-5 text-lg font-black text-slate-950 select-none touch-none cursor-pointer"
       >
-        💪 CHARGE! <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
+        💪 HOLD TO CHARGE! <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
       </button>
     </div>
   );
@@ -207,7 +207,7 @@ export const sumoWrestlingPlugin: GamePlugin<
 > = {
   id: 'sumo-wrestling',
   name: 'Sumo Wrestling',
-  tagline: 'Auto-rotating tatami duel — charge & knock rivals out of the shrinking ring!',
+  tagline: 'Spin clockwise, HOLD to charge & shove rivals out of the Dohyo!',
   category: 'physics',
   playStyle: 'silent',
   avgMinutes: 2,
@@ -215,9 +215,9 @@ export const sumoWrestlingPlugin: GamePlugin<
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Wrestlers slowly auto-rotate inside the tatami ring.',
-    'Tap CHARGE (or Space) to dash forward and slam opponents out!',
-    'The ring shrinks as the bout intensifies. Supports FFA and 2v2!',
+    'Released: auto-spins clockwise. Press: explosive forward shove burst!',
+    'Keep holding to sprint straight forward. Ring shrinks after 22s.',
+    'Best of 3 (or 5) rounds. Supports FFA & 2v2!',
   ],
   minPlayers: 2,
   maxPlayers: 4,
@@ -233,4 +233,3 @@ export const sumoWrestlingPlugin: GamePlugin<
   renderBoard: SumoBoard,
   renderSettings: SumoSettings,
 };
-

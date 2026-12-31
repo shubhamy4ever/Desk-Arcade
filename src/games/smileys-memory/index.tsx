@@ -1,14 +1,37 @@
 import React, { useEffect } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_SMILEY_CONFIG,
   createInitialSmileyState,
   getSmileyBotAction,
   projectSmiley,
   reduceSmiley,
   type SmileyAction,
+  type SmileyConfig,
   type SmileyShuffleState,
 } from './logic';
+
+const SmileySettings: React.FC<GameSettingsProps<SmileyConfig>> = ({ config, onChange, disabled }) => (
+  <div className="flex items-center justify-between text-xs">
+    <span className="text-slate-300">Rounds</span>
+    <div className="flex gap-1">
+      {([3, 5] as const).map((r) => (
+        <button
+          key={r}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ rounds: r })}
+          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+            config.rounds === r ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          {r} Rounds
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = ({
   view,
@@ -19,11 +42,11 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
   useEffect(() => {
     if (!isHost) return;
     if (view.phase === 'show') {
-      const t = setTimeout(() => dispatch({ type: 'START_SHUFFLE' }), 2000);
+      const t = setTimeout(() => dispatch({ type: 'START_SHUFFLE' }), 2500);
       return () => clearTimeout(t);
     }
     if (view.phase === 'shuffle') {
-      const t = setTimeout(() => dispatch({ type: 'START_PICK' }), 1400 + view.swaps.length * 160);
+      const t = setTimeout(() => dispatch({ type: 'START_PICK' }), 900 + view.swaps.length * 140);
       return () => clearTimeout(t);
     }
   }, [isHost, view.phase, view.round, view.swaps.length, dispatch]);
@@ -48,7 +71,7 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
         Round {view.round}/{view.maxRounds} · {view.lastBanner}
       </div>
 
-      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 w-full py-6">
+      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 w-full py-4">
         {view.cupOrder.map((ownerId, slot) => {
           const owner = ownerId ? view.players.find((p) => p.id === ownerId) : null;
           const isHidden = view.phase === 'shuffle' || view.phase === 'pick';
@@ -62,7 +85,7 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
                 playSfx('cardFlip');
                 dispatch({ type: 'PICK', slot });
               }}
-              className={`h-24 rounded-3xl border-2 flex flex-col items-center justify-center gap-1 font-black transition-all ${
+              className={`h-24 rounded-full border-2 flex flex-col items-center justify-center gap-0.5 font-black transition-all ${
                 view.phase === 'shuffle'
                   ? 'animate-pulse bg-slate-800 border-violet-400/60'
                   : pickedMine
@@ -71,10 +94,14 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
                       ? 'bg-slate-900 border-slate-700 hover:border-amber-400 cursor-pointer'
                       : 'bg-slate-900 border-slate-700'
               }`}
-              style={!isHidden && owner ? { borderColor: owner.color, backgroundColor: `${owner.color}22` } : undefined}
+              style={
+                !isHidden && owner
+                  ? { borderColor: owner.color, backgroundColor: `${owner.color}28` }
+                  : undefined
+              }
             >
-              <span className="text-3xl">{isHidden ? '🥤' : owner ? owner.emoji : '·'}</span>
-              <span className="text-[10px] font-mono text-slate-400">
+              <span className="text-3xl">{isHidden ? '⚪' : owner ? '😊' : '😶'}</span>
+              <span className="text-[10px] font-mono text-slate-300">
                 #{slot + 1} {!isHidden && owner ? owner.nickname : ''}
               </span>
             </button>
@@ -99,32 +126,31 @@ export const smileysMemoryPlugin: GamePlugin<
   SmileyShuffleState,
   SmileyShuffleState,
   SmileyAction,
-  Record<string, never>
+  SmileyConfig
 > = {
   id: 'smileys-memory',
-  name: 'Smiley Shuffle',
-  tagline: 'Track your smiley under rapidly swapping cups across 5 rounds!',
+  name: 'Smileys',
+  tagline: 'Track your coloured smiley through escalating 7 / 11 / 15 shell swaps!',
   category: 'arcade',
   playStyle: 'silent',
   avgMinutes: 2,
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Memorize where your player smiley sits before the cups flip and swap.',
-    'Once shuffling stops, tap the cup hiding your smiley colour.',
-    'Highest score after 5 rounds wins!',
+    'Memorize your coloured smiley for 2.5s before shells flip identical.',
+    'Track through escalating swaps (7 / 11 / 15) and tap where yours landed!',
   ],
   minPlayers: 2,
   maxPlayers: 4,
   icon: '😊',
   accentColor: '#A855F7',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialSmileyState(players),
+  defaultConfig: DEFAULT_SMILEY_CONFIG,
+  createInitialState: (players, config) => createInitialSmileyState(players, config),
   reduce: (s, a, id) => reduceSmiley(s, a, id),
   projectForPlayer: projectSmiley,
   getWinnerId: (s) => s.winnerId,
   getBotAction: getSmileyBotAction,
   getBotMove: (s, id) => getSmileyBotAction(s, id, 'normal'),
   renderBoard: SmileyBoard,
+  renderSettings: SmileySettings,
 };
-

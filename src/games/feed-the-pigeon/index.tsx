@@ -14,104 +14,139 @@ import {
 const PigeonBoard: React.FC<GameBoardProps<PigeonState, PigeonAction>> = ({
   view,
   myPlayerId,
+  isHost,
   dispatch,
 }) => {
-  const blockedRef = useRef(false);
-  const particlesRef = useRef(new ParticleSystem(100, 10));
-  const lastSeqRef = useRef(view.seq);
+  const particlesRef = useRef(new ParticleSystem(120, 10));
+  const lastSeqRef = useRef(0);
 
   useEffect(() => {
-    if (view.seq !== lastSeqRef.current) {
-      lastSeqRef.current = view.seq;
-      if (view.lastHit) {
-        playSfx('score');
-        particlesRef.current.burstSparks(160, 115, '#FBBF24', 12, 140);
-        particlesRef.current.spawnText(160, 92, '+1 FED!', '#FBBF24', 1.1);
-      } else {
-        playSfx('bounce');
-        particlesRef.current.spawnText(160, 145, 'BOUNCE!', '#FB7185', 1.0);
-      }
-    }
-  }, [view.seq, view.lastHit]);
+    if (!isHost || view.winnerId) return;
+    const id = setInterval(() => dispatch({ type: 'TICK_SIM', dtMs: 33 }), 33);
+    return () => clearInterval(id);
+  }, [isHost, view.winnerId, dispatch]);
 
-  const handleFlick = useCallback(() => {
+  useEffect(() => {
+    const ev = view.lastEvent;
+    if (!ev || ev.seq === lastSeqRef.current) return;
+    lastSeqRef.current = ev.seq;
+    if (ev.kind === 'fed') {
+      playSfx('score');
+      particlesRef.current.burstSparks(150, 150, '#FACC15', 14, 150);
+      particlesRef.current.spawnText(150, 120, '+1 FED!', '#FACC15', 1.05);
+    } else if (ev.kind === 'blocked') {
+      playSfx('bounce');
+      particlesRef.current.burstDust(150, 150, '#CBD5E1', 6);
+    } else {
+      playSfx('hit');
+    }
+  }, [view.lastEvent]);
+
+  const handleFire = useCallback(() => {
     if (view.winnerId) return;
-    dispatch({ type: 'FLICK', blocked: blockedRef.current });
+    dispatch({ type: 'FIRE' });
   }, [view.winnerId, dispatch]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         e.preventDefault();
-        handleFlick();
+        handleFire();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleFlick]);
+  }, [handleFire]);
+
+  const secsLeft = Math.max(0, Math.ceil((view.timeLimitMs - view.simTimeMs) / 1000));
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-3 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
-        {view.players.map((p) => (
-          <div
-            key={p.id}
-            className="rounded-xl border px-2 py-1.5 text-center bg-slate-900/70"
-            style={{ borderColor: p.id === myPlayerId ? p.color : 'rgba(51,65,85,0.7)' }}
-          >
-            <div className="text-[11px] font-bold truncate" style={{ color: p.color }}>
-              {p.emoji} {p.nickname}
-            </div>
-            <div className="text-xs font-mono font-black text-white">
-              {p.score}/{view.targetHits}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="w-full rounded-2xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-center text-xs font-bold text-amber-100">
-        {view.lastBanner}
+    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
+      <div className="w-full flex items-center justify-between gap-2 text-xs font-bold">
+        <span className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-amber-200 font-mono">
+          ⏱ {secsLeft}s · Goal {view.goalFeeds}
+        </span>
+        <div className="flex gap-1.5 overflow-x-auto">
+          {view.players.map((p) => (
+            <span key={p.id} className="text-[11px] font-mono font-bold" style={{ color: p.color }}>
+              {p.emoji}{p.score}
+            </span>
+          ))}
+        </div>
       </div>
 
       <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={240}
-        className="w-full rounded-3xl border border-slate-700/80 bg-[#0F141D]"
-        style={{ aspectRatio: '320 / 240' }}
-        onClick={handleFlick}
-        onFrame={({ ctx, width, height, dt, elapsed }) => {
+        logicalWidth={300}
+        logicalHeight={300}
+        className="w-full max-w-[320px] aspect-square rounded-3xl border border-amber-500/35 bg-[#12161E]"
+        onClick={handleFire}
+        onFrame={({ ctx, width, height, dt }) => {
           ctx.clearRect(0, 0, width, height);
-          const cx = width / 2;
-          const bob = Math.sin(elapsed * 4) * 4;
-          const blockerX = cx + Math.sin(elapsed * 2.5) * 95;
-          blockedRef.current = Math.abs(blockerX - cx) < 38;
+          const cx = 150;
+          const cy = 150;
 
-          // Center pigeon lane guide
-          ctx.setLineDash([4, 6]);
-          ctx.strokeStyle = 'rgba(251,191,36,0.28)';
+          // Pedestal ring
+          ctx.strokeStyle = 'rgba(251,191,36,0.25)';
+          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(cx, 70);
-          ctx.lineTo(cx, height - 30);
+          ctx.arc(cx, cy, 66, 0, Math.PI * 2);
           ctx.stroke();
-          ctx.setLineDash([]);
 
-          // Pigeon plaza
-          ctx.fillStyle = 'rgba(251,191,36,0.12)';
+          // Pigeon open-beak white aim arc
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 6;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(cx, 66, 42, 0, Math.PI * 2);
+          ctx.arc(cx, cy, 34, view.pigeonAngle - 0.65, view.pigeonAngle + 0.65);
+          ctx.stroke();
+
+          // Center Pigeon
+          ctx.fillStyle = '#334155';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 28, 0, Math.PI * 2);
           ctx.fill();
-          ctx.font = '42px serif';
+          ctx.font = '32px serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('🐦', cx, 66 + bob);
+          ctx.fillText('🐦', cx, cy);
 
-          // Moving Umbrella Blocker
-          ctx.font = '38px serif';
-          ctx.fillText('☂️', blockerX, 148);
+          // Orbiting Blockers
+          for (const off of [0, Math.PI]) {
+            const bx = cx + Math.cos(view.blockerAngle + off) * 66;
+            const by = cy + Math.sin(view.blockerAngle + off) * 66;
+            ctx.fillStyle = '#78350F';
+            ctx.beginPath();
+            ctx.arc(bx, by, 13, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#F59E0B';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
 
-          // Crumb launcher
-          ctx.font = '26px serif';
-          ctx.fillText('🥖', cx, height - 24);
+          // Slingshots
+          for (const p of view.players) {
+            const sx = cx + Math.cos(p.laneAngle) * 118;
+            const sy = cy + Math.sin(p.laneAngle) * 118;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(sx, sy, p.id === myPlayerId ? 16 : 13, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.font = '14px serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(p.emoji, sx, sy);
+          }
+
+          // Bread crumbs
+          for (const c of view.crumbs) {
+            ctx.fillStyle = c.color;
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
 
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
@@ -121,10 +156,10 @@ const PigeonBoard: React.FC<GameBoardProps<PigeonState, PigeonAction>> = ({
       <button
         type="button"
         disabled={Boolean(view.winnerId)}
-        onClick={handleFlick}
-        className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] py-4 text-base font-black text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.3)] cursor-pointer"
+        onClick={handleFire}
+        className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] py-4 text-base font-black text-slate-950 cursor-pointer"
       >
-        🥖 FLICK CRUMB <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
+        🥖 FIRE CRUMB <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
       </button>
     </div>
   );
@@ -138,16 +173,16 @@ export const feedThePigeonPlugin: GamePlugin<
 > = {
   id: 'feed-the-pigeon',
   name: 'Feed the Pigeon',
-  tagline: 'Time your crumb flicks past the moving umbrella to feed the flock!',
+  tagline: 'Fire bread crumbs straight into the rotating pigeon’s beak!',
   category: 'arcade',
   playStyle: 'silent',
   avgMinutes: 1,
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Tap FLICK (or Space) when the drifting umbrella clears the center lane.',
-    'Clean shots feed the pigeon (+1); hitting the umbrella bounces away.',
-    'First to 8 hits wins!',
+    'Tap (or Space) to fire a bread crumb from your slingshot toward the center pigeon.',
+    'Hit the white open-beak arc for +1! Orbiting blockers bounce crumbs away.',
+    'First to 5 feeds (or highest in 40s) wins!',
   ],
   minPlayers: 2,
   maxPlayers: 4,
@@ -162,4 +197,3 @@ export const feedThePigeonPlugin: GamePlugin<
   getBotMove: (s, id) => getPigeonBotAction(s, id, 'normal'),
   renderBoard: PigeonBoard,
 };
-
