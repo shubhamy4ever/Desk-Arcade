@@ -22,6 +22,26 @@ import { GameLogDrawer } from './GameLogDrawer';
 import { ReactionOverlay } from './ReactionOverlay';
 import { RulesModal } from './RulesModal';
 
+const OPEN_BOARD_TURN_GAMES = new Set([
+  'chain-reaction',
+  'connect-4',
+  'dots-and-boxes',
+  'quoridor',
+  'ultimate-ttt',
+  'onitama',
+  'sos',
+  'ludo',
+  'snakes-ladders',
+  'chowka-bara',
+  'memory-cards',
+  'crocodile-chomp',
+  'pool-billiards',
+  'pen-fight',
+  'carrom',
+  'pocket-tanks',
+  'jenga',
+]);
+
 interface GameShellProps {
   room: RoomPublicView;
   myPlayerId: string;
@@ -76,6 +96,8 @@ export const GameShell: React.FC<GameShellProps> = ({
   const [seenChatCount, setSeenChatCount] = useState(0);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const [handoffRevealedFor, setHandoffRevealedFor] = useState<string | null>(null);
+  const [handoffDelayedReady, setHandoffDelayedReady] = useState(true);
+  const [turnFlashKey, setTurnFlashKey] = useState<string | null>(null);
 
   const active = room.activeGame;
   const plugin = active ? getGamePlugin(active.gameId) : undefined;
@@ -106,16 +128,44 @@ export const GameShell: React.FC<GameShellProps> = ({
       : undefined;
   const activeHandoffPlayer =
     !isLiveGame && turnOwner && !turnOwner.isBot ? turnOwner : activePassPlayer;
+  const isOpenBoardTurnGame = Boolean(active && OPEN_BOARD_TURN_GAMES.has(active.gameId));
   const needsHandoff = Boolean(
     isPassAndPlay &&
       !isLiveGame &&
       !isMatchOver &&
       activeHandoffPlayer &&
-      handoffRevealedFor !== activeHandoffPlayer.playerId
+      handoffRevealedFor !== activeHandoffPlayer.playerId &&
+      handoffDelayedReady
   );
   const winnerPlayer = isMatchOver && active?.winnerId
     ? room.players.find((p) => p.playerId === active.winnerId)
     : undefined;
+
+  useEffect(() => {
+    if (!isPassAndPlay || !activeHandoffPlayer || isLiveGame || isMatchOver) {
+      setHandoffDelayedReady(true);
+      return;
+    }
+    // Hidden-hand games raise privacy curtain immediately (zero secret leaks);
+    // open-board games pause 900ms so the previous player's move animation plays out!
+    if (!isOpenBoardTurnGame) {
+      setHandoffDelayedReady(true);
+      return;
+    }
+    setHandoffDelayedReady(false);
+    const t = setTimeout(() => setHandoffDelayedReady(true), 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPassAndPlay, activeHandoffPlayer?.playerId, isOpenBoardTurnGame, isLiveGame, isMatchOver]);
+
+  // Animated top-right turn transition pill (TURN-BASED GAMES ONLY — never on live games!)
+  useEffect(() => {
+    if (!isTurnBasedGame || isLiveGame || isMatchOver || !active?.turnOwnerId) {
+      setTurnFlashKey(null);
+      return;
+    }
+    setTurnFlashKey(`${active.gameId}:${active.turnOwnerId}`);
+  }, [isTurnBasedGame, isLiveGame, isMatchOver, active?.gameId, active?.turnOwnerId]);
 
   useEffect(() => {
     if (isPassAndPlay && turnOwner && turnOwner.isBot) {
@@ -311,6 +361,21 @@ export const GameShell: React.FC<GameShellProps> = ({
                 : 'Match active'}
           </span>
         </button>
+
+        {isTurnBasedGame && !isLiveGame && !isMatchOver && turnOwner && (
+          <div
+            key={turnFlashKey ?? turnOwner.playerId}
+            className="hidden sm:inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0 animate-pop-in"
+            style={{
+              borderColor: `${turnOwner.color}88`,
+              backgroundColor: `${turnOwner.color}1F`,
+              color: turnOwner.color,
+            }}
+          >
+            <span>{turnOwner.emoji}</span>
+            <span>{turnOwner.playerId === myPlayerId ? 'Your turn' : `${turnOwner.nickname}`}</span>
+          </div>
+        )}
 
         <div className="flex items-center gap-0.5 shrink-0">
           {QUICK_REACTIONS.map((emoji) => (

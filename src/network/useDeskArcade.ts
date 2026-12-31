@@ -64,6 +64,9 @@ export function useDeskArcade() {
   const [bossKeyActive, setBossKeyActive] = useState(false);
 
   const hostStateRef = useRef<HostRoomState | null>(null);
+  const lastActionAtRef = useRef<number>(0);
+  const lastTurnChangedAtRef = useRef<number>(0);
+  const lastTurnKeyRef = useRef<string>('');
   const transportRef = useRef<DeskArcadeTransport | null>(null);
   const localTransportRef = useRef<LocalPassAndPlayTransport | null>(null);
   const manualPassPlayerIdRef = useRef<string | null>(null);
@@ -174,6 +177,28 @@ export function useDeskArcade() {
       const prevWinner = current.activeGame?.winnerId ?? null;
       const prevTurn = current.activeGame?.turnOwnerId ?? null;
       const prevLog = current.activeGame?.log;
+      const actionObj =
+        action.type === 'GAME_ACTION' && action.action && typeof action.action === 'object'
+          ? (action.action as { type?: unknown })
+          : undefined;
+      const isSimTick =
+        action.type === 'GAME_ACTION' &&
+        typeof actionObj?.type === 'string' &&
+        (actionObj.type === 'STEP_SIM' ||
+          actionObj.type === 'TICK_SIM' ||
+          actionObj.type === 'TICK' ||
+          actionObj.type === 'MOVE_MALLET' ||
+          actionObj.type === 'MOVE');
+      const nowMs = Date.now();
+      if (!isSimTick && action.type === 'GAME_ACTION') {
+        lastActionAtRef.current = nowMs;
+      }
+      const nextTurnAfter = result.state.activeGame?.turnOwnerId ?? null;
+      const nextGameKey = `${result.state.activeGame?.gameId ?? ''}:${result.state.activeGame?.startedAt ?? 0}:${nextTurnAfter ?? ''}`;
+      if (nextGameKey !== lastTurnKeyRef.current) {
+        lastTurnKeyRef.current = nextGameKey;
+        lastTurnChangedAtRef.current = nowMs;
+      }
       hostStateRef.current = result.state;
       broadcastProjectedStates(result.state);
 
@@ -816,13 +841,43 @@ export function useDeskArcade() {
     return () => clearInterval(id);
   }, [role, applyHostAction]);
 
-  // Host local AI bot scheduler + anti-softlock watchdog (>4s stall protection)
+  // Host local AI bot scheduler + animation breathing room + anti-softlock watchdog (>5.5s stall)
   const botDifficulty = roomView?.botDifficulty ?? 'normal';
   const lastBotMoveAtRef = useRef<number>(0);
   const botStallRef = useRef<{ sig: string; since: number } | null>(null);
   useEffect(() => {
     if (role !== 'host') return;
-    const intervalMs = botDifficulty === 'smart' ? 480 : botDifficulty === 'chill' ? 1100 : 750;
+
+    const PHYSICS_REPLAY_GAMES = new Set(['pen-fight', 'carrom', 'pocket-tanks']);
+    const ANIMATION_HEAVY_GAMES = new Set([
+      'chain-reaction',
+      'bluff',
+      'crocodile-chomp',
+      'memory-cards',
+      'ludo',
+      'snakes-ladders',
+      'chowka-bara',
+      'pool-billiards',
+      'jenga',
+      'skull-and-roses',
+      'exploding-kittens',
+      'taco-cat',
+    ]);
+
+    const turnDelayFor = (gameId: string): number => {
+      if (PHYSICS_REPLAY_GAMES.has(gameId)) return 2100;
+      if (ANIMATION_HEAVY_GAMES.has(gameId)) {
+        return botDifficulty === 'smart' ? 1150 : botDifficulty === 'chill' ? 1850 : 1450;
+      }
+      return botDifficulty === 'smart' ? 850 : botDifficulty === 'chill' ? 1500 : 1100;
+    };
+
+    const actionGapFor = (gameId: string): number => {
+      if (PHYSICS_REPLAY_GAMES.has(gameId)) return 2100;
+      if (ANIMATION_HEAVY_GAMES.has(gameId)) return 950;
+      return botDifficulty === 'smart' ? 620 : botDifficulty === 'chill' ? 1050 : 800;
+    };
+
     const id = setInterval(() => {
       const current = hostStateRef.current;
       if (!current || current.phase !== 'playing' || !current.activeGame) {
@@ -830,10 +885,6 @@ export function useDeskArcade() {
         return;
       }
       const gameId = current.activeGame.gameId;
-      // Let physics replays (Pen Fight, Carrom, Pocket Tanks) finish gliding before next bot shot
-      if (gameId === 'pen-fight' || gameId === 'carrom' || gameId === 'pocket-tanks') {
-        if (Date.now() - lastBotMoveAtRef.current < 1900) return;
-      }
       const plugin = GAME_PLUGIN_MAP.get(gameId);
       if (!plugin) return;
 
@@ -851,8 +902,8 @@ export function useDeskArcade() {
         ? plugin.getCurrentTurnPlayerId(current.activeGame.state)
         : null;
 
-      const sig = `${gameId}:${turnOwnerId ?? 'sim'}:${current.activeGame.log.length}`;
       const now = Date.now();
+      const sig = `${gameId}:${turnOwnerId ?? 'sim'}:${current.activeGame.log.length}`;
       if (!botStallRef.current || botStallRef.current.sig !== sig) {
         botStallRef.current = { sig, since: now };
       }
@@ -861,8 +912,19 @@ export function useDeskArcade() {
       if (turnOwnerId) {
         const player = current.players.find((p) => p.playerId === turnOwnerId);
         if (!player?.isBot) return;
+
+        // Always let the previous player's turn animation/cascade/card-flip play out cleanly!
+        const sinceTurnChange = now - lastTurnChangedAtRef.current;
+        const sinceLastAction = now - lastActionAtRef.current;
+        if (
+          sinceTurnChange < turnDelayFor(gameId) ||
+          sinceLastAction < actionGapFor(gameId)
+        ) {
+          return;
+        }
+
         let move = pickBotMove(player.playerId);
-        if (!move && stalledMs > 4000 && plugin.getAutoMove) {
+        if (!move && stalledMs > 5500 && plugin.getAutoMove) {
           systemLog.warn('bot-watchdog', `${gameId}: bot ${player.nickname} stalled ${Math.round(stalledMs)}ms, using fallback`);
           move = plugin.getAutoMove(current.activeGame.state, player.playerId);
         }
@@ -871,7 +933,7 @@ export function useDeskArcade() {
           const ok = applyHostAction({ type: 'GAME_ACTION', playerId: player.playerId, action: move });
           if (ok) {
             botStallRef.current = null;
-          } else if (stalledMs > 4000 && plugin.getAutoMove) {
+          } else if (stalledMs > 5500 && plugin.getAutoMove) {
             const fallback = plugin.getAutoMove(current.activeGame.state, player.playerId);
             if (fallback) {
               systemLog.warn('bot-watchdog', `${gameId}: bot move rejected, dispatching auto fallback`);
@@ -889,6 +951,17 @@ export function useDeskArcade() {
         plugin.category === 'physics' ||
         gameId === 'snake-battle' ||
         gameId === 'minesweeper-battle';
+      const simPollGap = isLiveSim
+        ? botDifficulty === 'smart'
+          ? 420
+          : botDifficulty === 'chill'
+            ? 850
+            : 600
+        : botDifficulty === 'smart'
+          ? 700
+          : 1000;
+      if (now - lastBotMoveAtRef.current < simPollGap) return;
+
       const bots = current.players.filter((p) => p.isBot);
       for (const bot of bots) {
         const latest = hostStateRef.current;
@@ -901,6 +974,7 @@ export function useDeskArcade() {
               ? plugin.getAutoMove(latest.activeGame.state, bot.playerId)
               : null;
         if (move) {
+          lastBotMoveAtRef.current = now;
           const ok = applyHostAction({ type: 'GAME_ACTION', playerId: bot.playerId, action: move });
           if (ok) {
             if (!isLiveSim) {
@@ -910,7 +984,7 @@ export function useDeskArcade() {
           }
         }
       }
-    }, intervalMs);
+    }, 200);
     return () => clearInterval(id);
   }, [role, botDifficulty, applyHostAction]);
 

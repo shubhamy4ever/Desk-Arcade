@@ -86,9 +86,10 @@ import { ballPushPlugin } from './ball-push';
 import { pinballPlugin } from './pinball';
 import { miniGolfPlugin } from './mini-golf';
 import { poolBilliardsPlugin } from './pool-billiards';
+import { phase10Plugin } from './phase-10';
 
 /**
- * Modular Game Plugin Registry — ALL 76 GAMES REGISTERED!
+ * Modular Game Plugin Registry — ALL 77 GAMES REGISTERED!
  */
 export const GAME_PLUGINS: GamePlugin[] = [
   chainReactionPlugin,
@@ -178,6 +179,8 @@ export const GAME_PLUGINS: GamePlugin[] = [
   pinballPlugin,
   miniGolfPlugin,
   poolBilliardsPlugin,
+  // Rummy-Style Phase Race
+  phase10Plugin,
 ];
 
 export const GAME_PLUGIN_MAP = new Map<string, GamePlugin>(
