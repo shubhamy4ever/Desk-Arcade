@@ -50,7 +50,9 @@ describe('Wave 8 Taboo, Dumb Charades & Party Classics (#45-#51)', () => {
     expect(projectTaboo(s, 'p3').canSeeCard).toBe(false); // giver's teammate
 
     const res = reduceTaboo(s, { type: 'SEND_CLUE', text: s.currentCard.forbidden[0] }, 'p1');
-    expect(res.error).toMatch(/TABOO/i);
+    expect(res.error).toBeUndefined();
+    expect(res.state.lastBanner).toMatch(/AUTO-BUZZ/i);
+    expect(res.state.history.at(-1)?.outcome).toBe('buzzed');
   });
 
   it('#46 Dumb Charades: rejects letters/digits in Emoji Charades mode', () => {
