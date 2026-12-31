@@ -1024,6 +1024,14 @@ export function useDeskArcade() {
     });
   }, [applyHostAction]);
 
+  const swapTeams = useCallback(() => {
+    if (roleRef.current !== 'host') return;
+    applyHostAction({
+      type: 'SWAP_TEAMS',
+      requesterPlayerId: profileRef.current.playerId,
+    });
+  }, [applyHostAction]);
+
   const backToLobby = useCallback(() => {
     if (roleRef.current !== 'host') return;
     applyHostAction({
@@ -1128,6 +1136,7 @@ export function useDeskArcade() {
       sendReaction,
       sendChat,
       playAgain,
+      swapTeams,
       backToLobby,
       pushToast,
     }),
@@ -1177,6 +1186,7 @@ export function useDeskArcade() {
       sendReaction,
       sendChat,
       playAgain,
+      swapTeams,
       backToLobby,
       pushToast,
     ]

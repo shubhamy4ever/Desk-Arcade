@@ -62,6 +62,19 @@ import { passwordPlugin } from './password';
 import { whoAmIPlugin } from './who-am-i';
 import { twoTruthsLiePlugin } from './two-truths-lie';
 import { antakshariHelperPlugin } from './antakshari-helper';
+// Stage 2: Arcade Reflex, Timing & Brain (#56–#67)
+import { sushiStackPlugin } from './sushi-stack';
+import { silentTimerPlugin } from './silent-timer';
+import { crocodileChompPlugin } from './crocodile-chomp';
+import { trafficLightPlugin } from './traffic-light';
+import { squaresAreaPlugin } from './squares-area';
+import { orbitRingsPlugin } from './orbit-rings';
+import { grabTheFishPlugin } from './grab-the-fish';
+import { feedThePigeonPlugin } from './feed-the-pigeon';
+import { smileysMemoryPlugin } from './smileys-memory';
+import { memoryCardsPlugin } from './memory-cards';
+import { fruitsReflexPlugin } from './fruits-reflex';
+import { ninjaReflexPlugin } from './ninja-reflex';
 
 /**
  * Modular Game Plugin Registry — ALL 55 CURATED GAMES REGISTERED!
@@ -130,6 +143,19 @@ export const GAME_PLUGINS: GamePlugin[] = [
   whoAmIPlugin,
   twoTruthsLiePlugin,
   antakshariHelperPlugin,
+  // Stage 2: Arcade (#56–#67)
+  sushiStackPlugin,
+  silentTimerPlugin,
+  crocodileChompPlugin,
+  trafficLightPlugin,
+  squaresAreaPlugin,
+  orbitRingsPlugin,
+  grabTheFishPlugin,
+  feedThePigeonPlugin,
+  smileysMemoryPlugin,
+  memoryCardsPlugin,
+  fruitsReflexPlugin,
+  ninjaReflexPlugin,
 ];
 
 export const GAME_PLUGIN_MAP = new Map<string, GamePlugin>(

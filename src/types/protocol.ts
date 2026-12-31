@@ -1,6 +1,7 @@
 export type PlayStyle = 'silent' | 'hangout' | 'both';
 
 export type GameCategory =
+  | 'arcade'
   | 'grid'
   | 'cards'
   | 'simultaneous'

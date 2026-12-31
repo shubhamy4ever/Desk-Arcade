@@ -17,6 +17,7 @@ import { playSfx } from '../audio/sfxEngine';
 import { getGamePlugin } from '../games/registry';
 import { QUICK_REACTIONS, type ReactionEvent, type RoomPublicView } from '../types/protocol';
 import { ChatDrawer } from './ChatDrawer';
+import { GameErrorBoundary } from './GameErrorBoundary';
 import { GameLogDrawer } from './GameLogDrawer';
 import { ReactionOverlay } from './ReactionOverlay';
 import { RulesModal } from './RulesModal';
@@ -141,30 +142,36 @@ export const GameShell: React.FC<GameShellProps> = ({
 
   return (
     <div className="min-h-full w-full flex flex-col bg-[#0B0E14] safe-area-pad">
-      {/* Compact Top Bar */}
-      <header className="flex items-center justify-between gap-1.5 px-2.5 py-2 border-b border-slate-800/80 bg-[#0B0E14]/95 sticky top-0 z-30">
+      {/* Compact Top Bar — fits cleanly on 360px mobile portrait with zero overflow */}
+      <header className="flex items-center justify-between gap-1 px-2 py-2 border-b border-slate-800/80 bg-[#0B0E14]/95 sticky top-0 z-30">
         <div className="flex items-center gap-1 min-w-0">
           {isHost ? (
             <button
               type="button"
-              onClick={onBackToLobby}
+              onClick={() => {
+                playSfx('tap');
+                onBackToLobby();
+              }}
               title="Back to Lobby"
-              className="rounded-xl p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+              className="rounded-xl p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer shrink-0"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
           ) : (
             <button
               type="button"
-              onClick={onLeave}
+              onClick={() => {
+                playSfx('tap');
+                onLeave();
+              }}
               title="Leave Room"
-              className="rounded-xl p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition cursor-pointer"
+              className="rounded-xl p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition cursor-pointer shrink-0"
             >
               <LogOut className="h-4 w-4" />
             </button>
           )}
-          <span className="text-base">{plugin?.icon}</span>
-          <span className="text-xs sm:text-sm font-black text-white truncate max-w-[96px] sm:max-w-none">
+          <span className="text-base shrink-0">{plugin?.icon}</span>
+          <span className="text-xs sm:text-sm font-black text-white truncate max-w-[82px] sm:max-w-[180px]">
             {plugin?.name ?? 'Game'}
           </span>
           {room.tournament?.active && (
@@ -376,13 +383,20 @@ export const GameShell: React.FC<GameShellProps> = ({
             </button>
           </div>
         ) : active && Board ? (
-          <Board
-            view={active.view}
-            myPlayerId={myPlayerId}
-            isHost={isHost}
-            dispatch={isSpectator || isMatchOver ? () => {} : onDispatchAction}
-            events={active.events}
-          />
+          <GameErrorBoundary
+            gameName={plugin?.id}
+            resetKey={`${active.gameId}_${active.startedAt}`}
+            onBackToLobby={onBackToLobby}
+            onRestart={isHost ? onPlayAgain : undefined}
+          >
+            <Board
+              view={active.view}
+              myPlayerId={myPlayerId}
+              isHost={isHost}
+              dispatch={isSpectator || isMatchOver ? () => {} : onDispatchAction}
+              events={active.events}
+            />
+          </GameErrorBoundary>
         ) : (
           <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
             Loading match...

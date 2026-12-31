@@ -124,6 +124,7 @@ export const App: React.FC = () => {
         reactions={arcade.reactions}
         onViewBoard={() => setShowVictoryModal(false)}
         onPlayAgain={arcade.playAgain}
+        onSwapTeams={arcade.swapTeams}
         onNextTournamentGame={arcade.nextTournamentGame}
         onEndTournament={arcade.endTournament}
         onBackToLobby={arcade.backToLobby}

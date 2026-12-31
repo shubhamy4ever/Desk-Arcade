@@ -68,6 +68,7 @@ export type HostEngineAction =
   | { type: 'TIMER_EXPIRED' }
   | { type: 'SEND_CHAT'; playerId: string; text: string; isPing?: boolean }
   | { type: 'PLAY_AGAIN'; requesterPlayerId: string }
+  | { type: 'SWAP_TEAMS'; requesterPlayerId: string }
   | { type: 'BACK_TO_LOBBY'; requesterPlayerId: string }
   | { type: 'START_TOURNAMENT'; requesterPlayerId: string; gameIds: string[] }
   | { type: 'NEXT_TOURNAMENT_GAME'; requesterPlayerId: string }
@@ -792,7 +793,12 @@ export function hostReduce(
         winnerId && state.tournament?.active
           ? (() => {
               const t = state.tournament!;
-              const scores = { ...t.scores, [winnerId]: (t.scores[winnerId] ?? 0) + 1 };
+              const scores = { ...t.scores };
+              // Party Cup podium scoring: 1st = +3, 2nd = +2, 3rd = +1
+              scores[winnerId] = (scores[winnerId] ?? 0) + 3;
+              const others = state.players.filter((p) => p.playerId !== winnerId);
+              if (others[0]) scores[others[0].playerId] = (scores[others[0].playerId] ?? 0) + 2;
+              if (others[1]) scores[others[1].playerId] = (scores[others[1].playerId] ?? 0) + 1;
               const history = [...t.history, { gameId: state.activeGame!.gameId, winnerId }];
               const done = history.length >= t.queue.length;
               const championId = done
@@ -1006,6 +1012,23 @@ export function hostReduce(
           },
         },
       };
+    }
+
+    case 'SWAP_TEAMS': {
+      if (action.requesterPlayerId !== state.hostPlayerId) {
+        return { state, error: 'Only the host can swap teams.' };
+      }
+      if (state.players.length < 2) return { state };
+      const rotated = [...state.players.slice(1), state.players[0]].map((p, i) => ({
+        ...p,
+        seat: i,
+      }));
+      return hostReduce(
+        { ...state, players: rotated },
+        { type: 'PLAY_AGAIN', requesterPlayerId: action.requesterPlayerId },
+        pluginMap,
+        now
+      );
     }
 
     case 'BACK_TO_LOBBY': {

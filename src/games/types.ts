@@ -44,6 +44,10 @@ export interface GamePlugin<
   maxPlayers: number;
   icon: string;
   accentColor: string;
+  avgMinutes?: number;
+  supports2v2?: boolean;
+  passAndPlayReady?: boolean;
+  partyCupEligible?: boolean;
   defaultConfig: TConfig;
   createInitialState: (players: RoomPlayer[], config: TConfig) => TState;
   reduce: (

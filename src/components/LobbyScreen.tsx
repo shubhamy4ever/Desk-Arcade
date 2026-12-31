@@ -61,9 +61,10 @@ interface LobbyScreenProps {
 
 const CATEGORY_PILLS: Array<{ id: 'all' | GameCategory; label: string }> = [
   { id: 'all', label: 'All' },
+  { id: 'arcade', label: 'Arcade' },
   { id: 'grid', label: 'Grid' },
   { id: 'cards', label: 'Cards' },
-  { id: 'simultaneous', label: 'Quick / Sim' },
+  { id: 'simultaneous', label: 'Quick' },
   { id: 'board', label: 'Board' },
   { id: 'physics', label: 'Physics' },
   { id: 'party', label: 'Party' },
@@ -111,8 +112,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [favOnlyFilter, setFavOnlyFilter] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [rulesPluginId, setRulesPluginId] = useState<string | null>(null);
   const [tournamentOpen, setTournamentOpen] = useState(false);
-  const [tournamentSize, setTournamentSize] = useState<3 | 5 | 8>(8);
+  const [tournamentSize, setTournamentSize] = useState<3 | 5 | 7>(5);
   const [tournamentQueue, setTournamentQueue] = useState<string[]>([]);
 
   const toggleInTournament = (gameId: string) => {
@@ -534,7 +536,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search 55 games (e.g. shadow, hide, gops, coup, bingo, ludo)..."
+            placeholder={`Search ${GAME_PLUGINS.length} games (e.g. shadow, hide, gops, coup, bingo, ludo)...`}
             className="w-full rounded-xl bg-slate-950/70 border border-slate-800 focus:border-cyan-400/70 focus:outline-none pl-9 pr-8 py-2 text-xs text-white placeholder:text-slate-600"
           />
           {searchQuery && (
@@ -665,11 +667,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span className="text-2xl shrink-0">{plugin.icon}</span>
                     <div className="min-w-0">
                       <div className="text-sm font-black text-white truncate">{plugin.name}</div>
-                      <div className="text-[11px] text-slate-400">
-                        {plugin.minPlayers}–{plugin.maxPlayers}p ·{' '}
-                        {plugin.playStyle === 'silent' ? 'Silent' : plugin.playStyle === 'hangout' ? 'Party' : 'Both'}
-                        {(plugin.getBotMove || plugin.getAutoMove) && (
-                          <span className="ml-1 text-violet-300 font-semibold">· 🤖</span>
+                      <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-1">
+                        <span>{plugin.minPlayers}–{plugin.maxPlayers}p</span>
+                        <span>·</span>
+                        <span>~{plugin.avgMinutes ?? (plugin.category === 'arcade' ? 1 : plugin.category === 'simultaneous' ? 2 : 4)}m</span>
+                        <span>·</span>
+                        <span>{plugin.playStyle === 'silent' ? 'Silent' : plugin.playStyle === 'hangout' ? 'Party' : 'Both'}</span>
+                        {(plugin.getBotAction || plugin.getBotMove || plugin.getAutoMove) && (
+                          <span className="text-violet-300 font-semibold">· 🤖</span>
+                        )}
+                        {plugin.supports2v2 && (
+                          <span className="rounded bg-cyan-500/15 border border-cyan-400/30 px-1 text-[9px] font-bold text-cyan-200">2v2</span>
+                        )}
+                        {plugin.passAndPlayReady !== false && (
+                          <span className="rounded bg-amber-500/15 border border-amber-400/30 px-1 text-[9px] font-bold text-amber-200">P&amp;P</span>
                         )}
                       </div>
                     </div>
@@ -693,6 +704,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           : '+T'}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRulesPluginId(plugin.id);
+                        setRulesOpen(true);
+                      }}
+                      aria-label={`Rules for ${plugin.name}`}
+                      className="rounded-lg p-1 text-slate-500 hover:text-cyan-300 hover:bg-slate-700/60 transition cursor-pointer"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -746,31 +769,31 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         )}
       </div>
 
-      {/* Tournament Mode Builder */}
+      {/* Party Cup Mode Builder */}
       {isHost && (
-        <div className="glass-panel rounded-3xl p-4 space-y-2.5 border border-amber-500/25">
+        <div className="glass-panel rounded-3xl p-4 space-y-2.5 border border-amber-500/35">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-300">
               <Trophy className="h-4 w-4" />
-              Tournament Mode (Best of 3 / 5 / 8)
+              Party Cup Mode (3 / 5 / 7 Rounds · +3/+2/+1)
             </div>
             <button
               type="button"
               onClick={() => setTournamentOpen((v) => !v)}
-              className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+              className={`rounded-xl border px-3 py-1 text-[11px] font-black cursor-pointer ${
                 tournamentOpen
                   ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-300'
+                  : 'border-amber-400/50 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200'
               }`}
             >
-              {tournamentOpen ? 'Hide' : 'Setup'}
+              {tournamentOpen ? 'Hide' : '🏆 Party Cup'}
             </button>
           </div>
           {tournamentOpen && (
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <div className="flex gap-1">
-                  {([3, 5, 8] as const).map((sz) => (
+                  {([3, 5, 7] as const).map((sz) => (
                     <button
                       key={sz}
                       type="button"
@@ -784,7 +807,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           : 'border-slate-700 text-slate-400'
                       }`}
                     >
-                      Best of {sz}
+                      {sz} Rounds
                     </button>
                   ))}
                 </div>
@@ -822,7 +845,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 onClick={() => onStartTournament(tournamentQueue)}
                 className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 py-3 text-sm font-black text-slate-950 cursor-pointer disabled:cursor-not-allowed transition"
               >
-                🏆 Start Tournament ({tournamentQueue.length} Games)
+                🏆 Start Party Cup ({tournamentQueue.length} Rounds)
               </button>
             </div>
           )}
@@ -859,7 +882,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         )}
       </div>
 
-      <RulesModal open={rulesOpen} plugin={selectedPlugin} onClose={() => setRulesOpen(false)} />
+      <RulesModal
+        open={rulesOpen}
+        plugin={rulesPluginId ? getGamePlugin(rulesPluginId) || selectedPlugin : selectedPlugin}
+        onClose={() => {
+          setRulesOpen(false);
+          setRulesPluginId(null);
+        }}
+      />
     </div>
   );
 };
