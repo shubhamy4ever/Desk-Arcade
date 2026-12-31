@@ -3,13 +3,16 @@ import type { RoomPlayer } from '../../types/protocol';
 
 export type PenClass = 'ballpoint' | 'gel' | 'metal';
 export type PenFightMode = 'ffa' | 'teams';
+export type PenDeskSize = 'auto' | 'standard' | 'large';
 
 export interface PenFightConfig {
   mode: PenFightMode;
+  deskSize: PenDeskSize;
 }
 
 export const DEFAULT_PEN_FIGHT_CONFIG: PenFightConfig = {
   mode: 'ffa',
+  deskSize: 'auto',
 };
 
 export const PEN_SPECS: Record<PenClass, { label: string; mass: number; frictionAir: number; powerMult: number }> = {
@@ -28,7 +31,7 @@ export interface PenStateBody {
   nickname: string;
   color: string;
   emoji: string;
-  team: number; // 0 or 1 in 2v2 mode; unique index in FFA
+  team: number;
   penClass: PenClass;
   x: number;
   y: number;
@@ -44,10 +47,12 @@ export interface PenKeyframe {
 
 export interface PenFightState {
   config: PenFightConfig;
+  deskW: number;
+  deskH: number;
   pens: PenStateBody[];
   currentTurnIndex: number;
   lastBanner: string | null;
-  lastFrames: PenKeyframe[][]; // [frameIdx][penIdx] sampled every 2 ticks (~30Hz, interpolated to 60+fps)
+  lastFrames: PenKeyframe[][];
   lastShotSeq: number;
   winnerId: string | null;
   seq: number;
@@ -55,27 +60,33 @@ export interface PenFightState {
 
 export type PenFightAction =
   | { type: 'CHOOSE_CLASS'; penClass: PenClass }
-  | { type: 'FLICK'; dx: number; dy: number }; // normalized impulse vector
+  | { type: 'FLICK'; dx: number; dy: number };
 
-function spawnCoords(count: number): Array<{ x: number; y: number; angle: number; team: number }> {
+function spawnCoords(
+  count: number,
+  deskW: number,
+  deskH: number
+): Array<{ x: number; y: number; angle: number; team: number }> {
+  const padX = Math.round(deskW * 0.26);
+  const padY = Math.round(deskH * 0.19);
   if (count <= 2) {
     return [
-      { x: DESK_W / 2, y: DESK_H - 110, angle: 0, team: 0 },
-      { x: DESK_W / 2, y: 110, angle: 0, team: 1 },
+      { x: deskW / 2, y: deskH - padY, angle: 0, team: 0 },
+      { x: deskW / 2, y: padY, angle: 0, team: 1 },
     ];
   }
   if (count === 3) {
     return [
-      { x: DESK_W / 2, y: DESK_H - 96, angle: 0, team: 0 },
-      { x: 96, y: 116, angle: 0.45, team: 1 },
-      { x: DESK_W - 96, y: 116, angle: -0.45, team: 1 },
+      { x: deskW / 2, y: deskH - padY, angle: 0, team: 0 },
+      { x: padX, y: padY, angle: 0.45, team: 1 },
+      { x: deskW - padX, y: padY, angle: -0.45, team: 1 },
     ];
   }
   return [
-    { x: 96, y: DESK_H - 96, angle: -0.25, team: 0 },
-    { x: DESK_W - 96, y: DESK_H - 96, angle: 0.25, team: 0 },
-    { x: 96, y: 96, angle: 0.25, team: 1 },
-    { x: DESK_W - 96, y: 96, angle: -0.25, team: 1 },
+    { x: padX, y: deskH - padY, angle: -0.25, team: 0 },
+    { x: deskW - padX, y: deskH - padY, angle: 0.25, team: 0 },
+    { x: padX, y: padY, angle: 0.25, team: 1 },
+    { x: deskW - padX, y: padY, angle: -0.25, team: 1 },
   ];
 }
 
@@ -93,11 +104,20 @@ export function createInitialPenFightState(
 ): PenFightState {
   const safe: PenFightConfig = {
     mode: config?.mode === 'teams' ? 'teams' : 'ffa',
+    deskSize:
+      config?.deskSize === 'standard' || config?.deskSize === 'large'
+        ? config.deskSize
+        : 'auto',
   };
   const list = roomPlayers.slice(0, 4);
-  const spawns = spawnCoords(list.length);
+  const useLarge = safe.deskSize === 'large' || (safe.deskSize === 'auto' && list.length >= 3);
+  const deskW = useLarge ? 480 : DESK_W;
+  const deskH = useLarge ? 680 : DESK_H;
+  const spawns = spawnCoords(list.length, deskW, deskH);
   return {
     config: safe,
+    deskW,
+    deskH,
     pens: list.map((p, i) => ({
       id: p.playerId,
       nickname: p.nickname,
@@ -148,7 +168,9 @@ export function reducePenFight(
   const nx = (action.dx / mag) * clamped;
   const ny = (action.dy / mag) * clamped;
 
-  // Deterministic headless Matter.js simulation (only active on-desk pens participate)
+  const deskW = state.deskW || DESK_W;
+  const deskH = state.deskH || DESK_H;
+
   const engine = Matter.Engine.create({ gravity: { x: 0, y: 0 } });
   const bodyByIdx = new Map<number, Matter.Body>();
   state.pens.forEach((p, idx) => {
@@ -166,7 +188,7 @@ export function reducePenFight(
 
   const activeBody = bodyByIdx.get(pIdx)!;
   const spec = PEN_SPECS[active.penClass];
-  const speed = 18 * clamped * spec.powerMult;
+  const speed = (deskW > DESK_W ? 21 : 18) * clamped * spec.powerMult;
   Matter.Body.setVelocity(activeBody, { x: nx * speed, y: ny * speed });
   Matter.Body.setAngularVelocity(activeBody, (nx - ny) * 0.14);
 
@@ -197,7 +219,7 @@ export function reducePenFight(
     if (!b) return p;
     const x = Math.round(b.position.x * 10) / 10;
     const y = Math.round(b.position.y * 10) / 10;
-    const offDesk = x < 8 || x > DESK_W - 8 || y < 8 || y > DESK_H - 8;
+    const offDesk = x < 8 || x > deskW - 8 || y < 8 || y > deskH - 8;
     if (offDesk && !p.offDesk) newlyOut.push(p.nickname);
     return { ...p, x, y, angle: b.angle, offDesk };
   });

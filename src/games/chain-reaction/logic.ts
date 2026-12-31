@@ -1,6 +1,6 @@
 import type { GameEvent, RoomPlayer } from '../../types/protocol';
 
-export type GridPreset = 'compact' | 'classic';
+export type GridPreset = 'compact' | 'classic' | 'large';
 
 export interface ChainReactionConfig {
   preset: GridPreset;
@@ -61,6 +61,7 @@ export const MAX_EXPLOSION_WAVES = 200;
 export const GRID_DIMENSIONS: Record<GridPreset, { rows: number; cols: number; label: string; desc: string }> = {
   compact: { rows: 9, cols: 6, label: 'Compact (9×6)', desc: 'Fast & ideal for phones' },
   classic: { rows: 12, cols: 8, label: 'Classic (12×8)', desc: 'Bigger cascades & strategy' },
+  large: { rows: 14, cols: 10, label: 'Large (14×10)', desc: 'Best for 5–6 players' },
 };
 
 export const DEFAULT_CHAIN_CONFIG: ChainReactionConfig = {

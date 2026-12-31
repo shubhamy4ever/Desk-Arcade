@@ -18,24 +18,46 @@ const PenFightSettings: React.FC<GameSettingsProps<PenFightConfig>> = ({
   onChange,
   disabled,
 }) => (
-  <div className="flex items-center justify-between gap-2 text-xs">
-    <span className="text-slate-300 font-semibold">Mode (4p)</span>
-    <div className="flex gap-1">
-      {(['ffa', 'teams'] as const).map((m) => (
-        <button
-          key={m}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange({ mode: m })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.mode === m
-              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-              : 'border-slate-700 text-slate-400'
-          }`}
-        >
-          {m === 'ffa' ? 'Free-For-All' : '2v2 Teams'}
-        </button>
-      ))}
+  <div className="space-y-2 text-xs">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300 font-semibold">Mode (4p)</span>
+      <div className="flex gap-1">
+        {(['ffa', 'teams'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, mode: m })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.mode === m
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {m === 'ffa' ? 'Free-For-All' : '2v2 Teams'}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300 font-semibold">Desk Size</span>
+      <div className="flex gap-1">
+        {(['auto', 'standard', 'large'] as const).map((sz) => (
+          <button
+            key={sz}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, deskSize: sz })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              config.deskSize === sz
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sz === 'auto' ? 'Auto (3+ Big)' : sz}
+          </button>
+        ))}
+      </div>
     </div>
   </div>
 );
@@ -92,7 +114,7 @@ const PenFightBoard: React.FC<GameBoardProps<PenFightState, PenFightAction>> = (
         const y = a.y + (b.y - a.y) * alpha;
         const ang = lerpAngle(a.angle, b.angle, alpha);
         el.setAttribute('transform', `translate(${x}, ${y}) rotate(${(ang * 180) / Math.PI})`);
-        const off = x < 8 || x > DESK_W - 8 || y < 8 || y > DESK_H - 8;
+        const off = x < 8 || x > (view.deskW || DESK_W) - 8 || y < 8 || y > (view.deskH || DESK_H) - 8;
         el.setAttribute('opacity', off ? '0.35' : '1');
       }
 
@@ -185,12 +207,12 @@ const PenFightBoard: React.FC<GameBoardProps<PenFightState, PenFightAction>> = (
         <div
           className="glass-panel rounded-3xl p-2 flex items-center justify-center"
           style={{
-            width: `min(100cqw, calc(100cqh * ${DESK_W} / ${DESK_H}))`,
-            height: `min(100cqh, calc(100cqw * ${DESK_H} / ${DESK_W}))`,
+            width: `min(100cqw, calc(100cqh * ${view.deskW || DESK_W} / ${view.deskH || DESK_H}))`,
+            height: `min(100cqh, calc(100cqw * ${view.deskH || DESK_H} / ${view.deskW || DESK_W}))`,
           }}
         >
           <svg
-            viewBox={`0 0 ${DESK_W} ${DESK_H}`}
+            viewBox={`0 0 ${view.deskW || DESK_W} ${view.deskH || DESK_H}`}
             className="w-full h-full rounded-2xl border-4 border-amber-900/60 bg-gradient-to-br from-[#3B2A1E] to-[#271B12] touch-none select-none cursor-crosshair"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -198,7 +220,7 @@ const PenFightBoard: React.FC<GameBoardProps<PenFightState, PenFightAction>> = (
           onPointerCancel={onPointerUp}
         >
           {/* Desk grain lines */}
-          <line x1="0" y1={DESK_H / 2} x2={DESK_W} y2={DESK_H / 2} stroke="rgba(255,255,255,0.06)" strokeWidth="2" />
+          <line x1="0" y1={(view.deskH || DESK_H) / 2} x2={view.deskW || DESK_W} y2={(view.deskH || DESK_H) / 2} stroke="rgba(255,255,255,0.06)" strokeWidth="2" />
           {/* Zero-re-render aim vector */}
           <line
             ref={aimLineRef}

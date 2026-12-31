@@ -7,14 +7,14 @@ export const ChainReactionSettings: React.FC<GameSettingsProps<ChainReactionConf
   onChange,
   disabled,
 }) => {
-  const presets: GridPreset[] = ['compact', 'classic'];
+  const presets: GridPreset[] = ['compact', 'classic', 'large'];
 
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium uppercase tracking-wider text-slate-400">
         Grid Size
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {presets.map((preset) => {
           const info = GRID_DIMENSIONS[preset];
           const active = config.preset === preset;
