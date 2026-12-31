@@ -13,7 +13,7 @@
   body,
   #root {
     height: 100%;
-    background-color: var(--bg-obsidian);
+    background-color: #080a0f;
     color: #f1f5f9;
     font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-tap-highlight-color: transparent;
@@ -24,6 +24,29 @@
   * {
     -webkit-overflow-scrolling: touch;
   }
+}
+
+/* Subtle non-animated obsidian radial ambient glow (pure CSS, zero backdrop-blur GPU cost) */
+.ambient-obsidian {
+  background-color: #080a0f;
+  background-image:
+    radial-gradient(640px 380px at 50% -4%, rgba(56, 189, 248, 0.085), transparent 72%),
+    radial-gradient(520px 340px at 85% 6%, rgba(99, 102, 241, 0.06), transparent 70%);
+}
+
+/* Hide scrollbars cleanly on horizontal chip strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* GPU-friendly content visibility for smooth 60fps 77-game library scrolling */
+.library-card-perf {
+  content-visibility: auto;
+  contain-intrinsic-size: 96px;
 }
 
 /* Crisp GPU-friendly dark surface (avoids expensive stacked backdrop-filter lag on mobile WebViews) */
