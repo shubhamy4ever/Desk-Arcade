@@ -38,7 +38,7 @@ export type GrabFishAction =
 
 const TAU = Math.PI * 2;
 const PAW_DURATION_MS = 420;
-const PAUSE_MS = 1800;
+const PAUSE_MS = 220;
 const BOMB_EXPIRE_MS = 2300;
 const NORMAL_EXPIRE_MS = 4500;
 

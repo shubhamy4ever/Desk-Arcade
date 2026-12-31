@@ -120,23 +120,21 @@ const GrabFishBoard: React.FC<GameBoardProps<GrabFishState, GrabFishAction>> = (
         ))}
       </div>
 
-      {/* Clear Single-Fish Status Banner */}
+      {/* Minimal live cue only — zero post-catch event banners or popups */}
       <div
         className={`w-full rounded-2xl border px-3 py-1.5 text-center text-xs font-black ${
           isBomb
-            ? 'border-rose-400 bg-rose-500/20 text-rose-200 animate-pulse'
+            ? 'border-rose-400 bg-rose-500/20 text-rose-200'
             : isNormal
               ? 'border-amber-400 bg-amber-500/20 text-amber-100'
               : 'border-sky-500/35 bg-sky-500/10 text-sky-100'
         }`}
       >
-        {view.phase === 'pause' && view.lastEvent
-          ? view.lastEvent.text
-          : isBomb
-            ? '💣 BAD BOMB FISH — DO NOT GRAB (−2)!'
-            : isNormal
-              ? '🐟 FISH IN BOWL — GRAB FIRST (+1)!'
-              : 'Wait for a fish to pop up…'}
+        {isBomb
+          ? '💣 BOMB — HOLD (−2)'
+          : isNormal
+            ? '🐟 FISH — GRAB (+1)'
+            : 'Ready…'}
       </div>
 
       <ArcadeCanvas
@@ -245,31 +243,13 @@ const GrabFishBoard: React.FC<GameBoardProps<GrabFishState, GrabFishAction>> = (
 
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
-
-          // Pause result banner between rounds
-          if (view.phase === 'pause' && view.lastEvent) {
-            ctx.fillStyle = 'rgba(11,14,20,0.68)';
-            ctx.fillRect(0, 0, width, height);
-            ctx.fillStyle = view.lastEvent.kind === 'bomb' ? '#FB7185' : '#FACC15';
-            ctx.font = '900 18px ui-sans-serif, system-ui';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(
-              view.lastEvent.kind === 'bomb' ? '💥 BURNED! −2' : '🐟 +1 CAUGHT!',
-              cx,
-              cy - 10
-            );
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = '700 12px ui-sans-serif, system-ui';
-            ctx.fillText(view.lastEvent.text.replace(/^[🐟💥]\s*/, ''), cx, cy + 16);
-          }
           ctx.restore();
         }}
       />
 
       <button
         type="button"
-        disabled={Boolean(view.winnerId) || stunned || view.phase === 'pause'}
+        disabled={Boolean(view.winnerId) || stunned}
         onClick={handlePaw}
         className={`w-full rounded-2xl py-4 text-base font-black transition active:scale-[0.98] cursor-pointer disabled:opacity-60 ${
           stunned

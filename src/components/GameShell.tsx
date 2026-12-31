@@ -211,6 +211,8 @@ export const GameShell: React.FC<GameShellProps> = ({
   const [chatOpen, setChatOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [verdictVisible, setVerdictVisible] = useState(false);
+  const [verdictPeeking, setVerdictPeeking] = useState(false);
   const [seenLogCount, setSeenLogCount] = useState(0);
   const [seenChatCount, setSeenChatCount] = useState(0);
   const [handoffRevealedFor, setHandoffRevealedFor] = useState<string | null>(null);
@@ -299,6 +301,19 @@ export const GameShell: React.FC<GameShellProps> = ({
   useEffect(() => {
     if (chatOpen) setSeenChatCount(room.chat.length);
   }, [chatOpen, room.chat.length]);
+
+  // Wait 650ms after reaching victory state before fading/scaling in the centered Verdict Modal
+  // so players clearly see the final winning move first!
+  useEffect(() => {
+    if (!isMatchOver) {
+      setVerdictVisible(false);
+      setVerdictPeeking(false);
+      return;
+    }
+    setVerdictPeeking(false);
+    const t = setTimeout(() => setVerdictVisible(true), 650);
+    return () => clearTimeout(t);
+  }, [isMatchOver, active?.startedAt]);
 
   return (
     <div className="min-h-full w-full flex flex-col bg-[#0B0E14] safe-area-pad">
@@ -663,50 +678,98 @@ export const GameShell: React.FC<GameShellProps> = ({
         )}
       </main>
 
-      {/* Non-Blocking Final Move / Match Over Bar (lets everyone see HOW the match ended!) */}
-      {isMatchOver && (
-        <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-3 pt-1 pointer-events-none safe-area-pad animate-sheet-up">
+      {/* Centered Victory / Verdict Modal (delayed 650ms so players see the final winning move first) */}
+      {isMatchOver && verdictVisible && !verdictPeeking && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 safe-area-pad animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Match verdict"
+        >
           <div
-            className="pointer-events-auto max-w-lg mx-auto rounded-3xl border-2 bg-[#0F141D] p-3 shadow-2xl flex flex-col gap-2.5"
-            style={{
-              borderColor: `${winnerPlayer?.color || '#22D3EE'}aa`,
-              boxShadow: `0 0 36px ${winnerPlayer?.color || '#22D3EE'}33`,
-            }}
+            className="w-full max-w-sm rounded-3xl border-2 bg-[#0F141D] p-5 shadow-2xl flex flex-col items-center text-center gap-3.5 animate-pop-in max-h-[88vh] overflow-y-auto"
+            style={{ borderColor: `${winnerPlayer?.color || '#22D3EE'}BB` }}
           >
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-2xl shrink-0">{winnerPlayer?.emoji || '🏆'}</span>
-                <div className="min-w-0">
-                  <div className="text-sm font-black text-white truncate">
-                    {active?.winnerId === myPlayerId
-                      ? 'You Won! Inspect final board'
-                      : winnerPlayer
-                        ? `${winnerPlayer.nickname} Wins!`
-                        : 'Match Over'}
-                  </div>
-                  <div className="text-[11px] text-slate-300 truncate">
-                    {latestEntry ? latestEntry.text : 'Final board frozen — check the last move above.'}
-                  </div>
-                </div>
-              </div>
-              <Trophy className="h-4 w-4 text-amber-400 shrink-0" />
+            {/* Trophy / Verdict Badge */}
+            <div
+              className="h-16 w-16 rounded-2xl border-2 flex items-center justify-center text-3xl shrink-0"
+              style={{
+                borderColor: `${winnerPlayer?.color || '#FBBF24'}AA`,
+                backgroundColor: `${winnerPlayer?.color || '#FBBF24'}22`,
+              }}
+            >
+              {winnerPlayer?.emoji || '🏆'}
             </div>
 
-            <div className="flex gap-2">
-              {onShowResults && (
-                <button
-                  type="button"
-                  onClick={onShowResults}
-                  className="flex-1 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2 text-xs font-black text-white transition cursor-pointer"
-                >
-                  See Results
-                </button>
-              )}
+            <div className="space-y-1 min-w-0 w-full">
+              <div className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-200">
+                <Trophy className="h-3 w-3" />
+                {winnerPlayer ? 'Verdict' : 'Result'}
+              </div>
+              <h2 className="text-xl sm:text-2xl font-black text-white leading-tight break-words">
+                {active?.winnerId === myPlayerId
+                  ? `${winnerPlayer?.nickname ?? 'You'} Won!`
+                  : winnerPlayer
+                    ? `${winnerPlayer.nickname} Wins!`
+                    : 'Draw!'}
+              </h2>
+              <p className="text-xs text-slate-300 line-clamp-2 px-1">
+                {active?.lastAction
+                  ? `${active.lastAction.actorName} ${active.lastAction.verb}`
+                  : latestEntry
+                    ? latestEntry.text
+                    : 'Final match complete.'}
+              </p>
+            </div>
+
+            {/* Compact final player scores (when present in room view or leaderboard) */}
+            {room.players.length > 0 && (() => {
+              const rawPlayers = (
+                active?.view &&
+                typeof active.view === 'object' &&
+                Array.isArray((active.view as { players?: unknown[] }).players)
+                  ? (active.view as { players: Array<{ id?: string; playerId?: string; score?: number; points?: number }> }).players
+                  : []
+              );
+              const scoreById = new Map<string, number>();
+              for (const rp of rawPlayers) {
+                const pid = rp.id ?? rp.playerId;
+                const val = typeof rp.score === 'number' ? rp.score : typeof rp.points === 'number' ? rp.points : undefined;
+                if (pid && val !== undefined) scoreById.set(pid, val);
+              }
+              if (scoreById.size === 0) return null;
+              const sorted = [...room.players]
+                .filter((p) => scoreById.has(p.playerId))
+                .sort((a, b) => (scoreById.get(b.playerId) ?? 0) - (scoreById.get(a.playerId) ?? 0))
+                .slice(0, 4);
+              return (
+                <div className="w-full rounded-2xl border border-slate-800 bg-slate-950/60 p-2 space-y-1">
+                  {sorted.map((p, idx) => (
+                    <div
+                      key={p.playerId}
+                      className="flex items-center justify-between px-2 py-1 rounded-xl text-xs"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0 font-bold" style={{ color: p.color }}>
+                        <span className="text-[10px] font-mono text-slate-500">#{idx + 1}</span>
+                        <span>{p.emoji}</span>
+                        <span className="truncate">{p.nickname}</span>
+                      </span>
+                      <span className="font-mono font-black text-white tabular-nums shrink-0">
+                        {scoreById.get(p.playerId)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {/* Primary Action Buttons */}
+            <div className="w-full flex flex-col gap-2 pt-0.5">
               {isHost && room.tournament?.active && !room.tournament.championId && onNextTournamentGame ? (
                 <button
                   type="button"
                   onClick={onNextTournamentGame}
-                  className="flex-1 rounded-xl bg-amber-400 hover:bg-amber-300 py-2 text-xs font-black text-slate-950 transition cursor-pointer"
+                  className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 py-3 text-sm font-black text-slate-950 transition active:scale-[0.98] cursor-pointer"
                 >
                   Next Game ({room.tournament.currentIndex + 2}/{room.tournament.totalGames}) →
                 </button>
@@ -715,24 +778,75 @@ export const GameShell: React.FC<GameShellProps> = ({
                   <button
                     type="button"
                     onClick={onPlayAgain}
-                    className="flex-1 flex items-center justify-center gap-1 rounded-xl bg-cyan-400 hover:bg-cyan-300 py-2 text-xs font-black text-slate-950 transition cursor-pointer"
+                    className="w-full flex items-center justify-center gap-1.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 py-3 text-sm font-black text-slate-950 transition active:scale-[0.98] cursor-pointer"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    <RotateCcw className="h-4 w-4" />
                     Play Again
                   </button>
                 )
               )}
+
               {isHost && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onBackToLobby}
+                    className="rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2.5 text-xs font-black text-white transition cursor-pointer"
+                  >
+                    Pick Another Game
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onBackToLobby}
+                    className="rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 py-2.5 text-xs font-bold text-slate-200 transition cursor-pointer"
+                  >
+                    Lobby
+                  </button>
+                </div>
+              )}
+
+              {!isHost && (
+                <div className="text-[11px] font-semibold text-slate-400 py-1">
+                  Waiting for host to start the next match…
+                </div>
+              )}
+
+              <div className="flex items-center justify-center gap-3 pt-0.5">
                 <button
                   type="button"
-                  onClick={onBackToLobby}
-                  className="rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 transition cursor-pointer"
+                  onClick={() => setVerdictPeeking(true)}
+                  className="text-[11px] font-bold text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
                 >
-                  Lobby
+                  Peek Board
                 </button>
-              )}
+                {onShowResults && (
+                  <button
+                    type="button"
+                    onClick={onShowResults}
+                    className="text-[11px] font-bold text-slate-400 hover:text-slate-200 cursor-pointer"
+                  >
+                    Full Results
+                  </button>
+                )}
+              </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Re-openable pill when peeking at the final board */}
+      {isMatchOver && verdictVisible && verdictPeeking && (
+        <div className="fixed inset-x-0 bottom-3 z-40 flex justify-center px-3 pointer-events-none safe-area-pad">
+          <button
+            type="button"
+            onClick={() => setVerdictPeeking(false)}
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border-2 bg-[#0F141D] px-4 py-2 text-xs font-black text-white shadow-2xl transition active:scale-95 cursor-pointer"
+            style={{ borderColor: `${winnerPlayer?.color || '#22D3EE'}BB` }}
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-400" />
+            <span>{winnerPlayer ? `${winnerPlayer.nickname} Wins` : 'Draw'}</span>
+            <span className="text-cyan-300">— Verdict</span>
+          </button>
         </div>
       )}
 
