@@ -18,10 +18,17 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
   dispatch,
 }) => {
   const particlesRef = useRef(new ParticleSystem(120, 8));
+  const smoothBallsRef = useRef<Record<number, { x: number; y: number }>>({});
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'STEP_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -97,11 +104,20 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
             if (p.side === 'right') ctx.fillRect(width - (p.flipperHeld ? 18 : 10), 80, 10, 140);
           }
 
+          const k = Math.min(1, dt * 24);
           for (const ball of view.balls) {
-            particlesRef.current.trailDot(ball.x, ball.y, '#F472B6', 5, 0.14);
+            const sb = smoothBallsRef.current[ball.id];
+            let bx = ball.x;
+            let by = ball.y;
+            if (sb && Math.hypot(ball.x - sb.x, ball.y - sb.y) < 90) {
+              bx = sb.x + (ball.x - sb.x) * k;
+              by = sb.y + (ball.y - sb.y) * k;
+            }
+            smoothBallsRef.current[ball.id] = { x: bx, y: by };
+            particlesRef.current.trailDot(bx, by, '#F472B6', 5, 0.14);
             ctx.fillStyle = '#FFFFFF';
             ctx.beginPath();
-            ctx.arc(ball.x, ball.y, 10, 0, Math.PI * 2);
+            ctx.arc(bx, by, 10, 0, Math.PI * 2);
             ctx.fill();
           }
 

@@ -19,10 +19,17 @@ const PigeonBoard: React.FC<GameBoardProps<PigeonState, PigeonAction>> = ({
 }) => {
   const particlesRef = useRef(new ParticleSystem(120, 10));
   const lastSeqRef = useRef(0);
+  const smoothAnglesRef = useRef<{ pigeon: number; blocker: number } | null>(null);
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'TICK_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'TICK_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -92,12 +99,18 @@ const PigeonBoard: React.FC<GameBoardProps<PigeonState, PigeonAction>> = ({
           ctx.arc(cx, cy, 66, 0, Math.PI * 2);
           ctx.stroke();
 
+          const k = Math.min(1, dt * 20);
+          const sa = smoothAnglesRef.current ?? { pigeon: view.pigeonAngle, blocker: view.blockerAngle };
+          const pigeonA = sa.pigeon + Math.atan2(Math.sin(view.pigeonAngle - sa.pigeon), Math.cos(view.pigeonAngle - sa.pigeon)) * k;
+          const blockerA = sa.blocker + Math.atan2(Math.sin(view.blockerAngle - sa.blocker), Math.cos(view.blockerAngle - sa.blocker)) * k;
+          smoothAnglesRef.current = { pigeon: pigeonA, blocker: blockerA };
+
           // Pigeon open-beak white aim arc
           ctx.strokeStyle = '#FFFFFF';
           ctx.lineWidth = 6;
           ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(cx, cy, 34, view.pigeonAngle - 0.65, view.pigeonAngle + 0.65);
+          ctx.arc(cx, cy, 34, pigeonA - 0.65, pigeonA + 0.65);
           ctx.stroke();
 
           // Center Pigeon
@@ -112,8 +125,8 @@ const PigeonBoard: React.FC<GameBoardProps<PigeonState, PigeonAction>> = ({
 
           // Orbiting Blockers
           for (const off of [0, Math.PI]) {
-            const bx = cx + Math.cos(view.blockerAngle + off) * 66;
-            const by = cy + Math.sin(view.blockerAngle + off) * 66;
+            const bx = cx + Math.cos(blockerA + off) * 66;
+            const by = cy + Math.sin(blockerA + off) * 66;
             ctx.fillStyle = '#78350F';
             ctx.beginPath();
             ctx.arc(bx, by, 13, 0, Math.PI * 2);

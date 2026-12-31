@@ -88,16 +88,27 @@ export const GameShell: React.FC<GameShellProps> = ({
   const turnOwner = active?.turnOwnerId
     ? room.players.find((p) => p.playerId === active.turnOwnerId)
     : undefined;
+  const isTurnBasedGame = Boolean(plugin?.getCurrentTurnPlayerId);
+  const isLiveGame = Boolean(
+    plugin &&
+      !plugin.getCurrentTurnPlayerId &&
+      (plugin.category === 'arcade' ||
+        plugin.category === 'physics' ||
+        plugin.id === 'snake-battle' ||
+        plugin.id === 'minesweeper-battle')
+  );
   const localHumanPlayers = isPassAndPlay
     ? room.players.filter((p) => !p.isBot)
     : [];
   const activePassPlayer =
-    isPassAndPlay && !turnOwner && localHumanPlayers.length > 1
+    isPassAndPlay && !isLiveGame && !turnOwner && localHumanPlayers.length > 1
       ? room.players.find((p) => p.playerId === myPlayerId)
       : undefined;
-  const activeHandoffPlayer = turnOwner && !turnOwner.isBot ? turnOwner : activePassPlayer;
+  const activeHandoffPlayer =
+    !isLiveGame && turnOwner && !turnOwner.isBot ? turnOwner : activePassPlayer;
   const needsHandoff = Boolean(
     isPassAndPlay &&
+      !isLiveGame &&
       !isMatchOver &&
       activeHandoffPlayer &&
       handoffRevealedFor !== activeHandoffPlayer.playerId
@@ -205,7 +216,7 @@ export const GameShell: React.FC<GameShellProps> = ({
             <HelpCircle className="h-3.5 w-3.5" />
           </button>
 
-          {isHost && plugin?.getCurrentTurnPlayerId && (
+          {isHost && isTurnBasedGame && Boolean(active?.turnOwnerId) && (
             <button
               type="button"
               onClick={onForceSkip}
@@ -291,7 +302,13 @@ export const GameShell: React.FC<GameShellProps> = ({
             />
           )}
           <span className="text-[11px] text-slate-300 truncate">
-            {latestEntry ? latestEntry.text : 'Match active'}
+            {isLiveGame
+              ? latestEntry && latestEntry.tone !== 'neutral'
+                ? latestEntry.text
+                : '● LIVE'
+              : latestEntry
+                ? latestEntry.text
+                : 'Match active'}
           </span>
         </button>
 
@@ -316,8 +333,8 @@ export const GameShell: React.FC<GameShellProps> = ({
         </div>
       )}
 
-      {/* Simultaneous-input Pass & Play Seat Switcher */}
-      {isPassAndPlay && !isMatchOver && !turnOwner && localHumanPlayers.length > 1 && onSelectPassPlayPlayer && (
+      {/* Simultaneous-input Pass & Play Seat Switcher (non-live games only) */}
+      {isPassAndPlay && !isLiveGame && !isMatchOver && !turnOwner && localHumanPlayers.length > 1 && onSelectPassPlayPlayer && (
         <div className="flex items-center gap-1.5 px-3 py-1.5 overflow-x-auto border-b border-slate-800/70 bg-slate-950/80">
           <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold shrink-0 mr-1">
             Device Seat:

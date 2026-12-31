@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
 import { MINIGOLF_HOLES } from '../../data/minigolf-holes';
 import { ArcadeCanvas } from '../../engines/fx';
@@ -49,13 +49,20 @@ const MiniGolfBoard: React.FC<GameBoardProps<MiniGolfState, MiniGolfAction>> = (
 }) => {
   const [angleDeg, setAngleDeg] = useState(0);
   const [power, setPower] = useState(0.68);
+  const smoothBallsRef = useRef<Record<string, { x: number; y: number }>>({});
   const hole = MINIGOLF_HOLES[view.holeIndex];
   const me = view.players.find((p) => p.id === myPlayerId);
   const angleRad = (angleDeg * Math.PI) / 180;
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'STEP_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -80,7 +87,8 @@ const MiniGolfBoard: React.FC<GameBoardProps<MiniGolfState, MiniGolfAction>> = (
         logicalHeight={240}
         className="w-full rounded-3xl border-2 border-emerald-500/50 bg-[#0A3A28]"
         style={{ aspectRatio: '320 / 240' }}
-        onFrame={({ ctx, width, height }) => {
+        onFrame={({ ctx, width, height, dt }) => {
+          const k = Math.min(1, dt * 22);
           ctx.clearRect(0, 0, width, height);
           ctx.fillStyle = '#047857';
           ctx.fillRect(0, 0, width, height);
@@ -119,9 +127,17 @@ const MiniGolfBoard: React.FC<GameBoardProps<MiniGolfState, MiniGolfAction>> = (
 
           for (const p of view.players) {
             if (p.sunk) continue;
+            const sb = smoothBallsRef.current[p.id];
+            let bx = p.x;
+            let by = p.y;
+            if (sb && Math.hypot(p.x - sb.x, p.y - sb.y) < 80) {
+              bx = sb.x + (p.x - sb.x) * k;
+              by = sb.y + (p.y - sb.y) * k;
+            }
+            smoothBallsRef.current[p.id] = { x: bx, y: by };
             ctx.fillStyle = p.color;
             ctx.beginPath();
-            ctx.arc(p.x, p.y, 8.5, 0, Math.PI * 2);
+            ctx.arc(bx, by, 8.5, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#FFFFFF';
             ctx.lineWidth = 2;

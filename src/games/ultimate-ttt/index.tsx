@@ -68,7 +68,7 @@ const UltimateTTTBoard: React.FC<GameBoardProps<UltimateTTTState, UltimateTTTAct
               })}
               {decided && (
                 <div
-                  className="absolute inset-0 rounded-xl flex items-center justify-center text-3xl font-black backdrop-blur-[1px]"
+                  className="absolute inset-0 rounded-xl flex items-center justify-center text-3xl font-black"
                   style={{
                     backgroundColor: winner ? `${winner.color}33` : 'rgba(15,23,42,0.7)',
                     color: winner?.color || '#64748B',

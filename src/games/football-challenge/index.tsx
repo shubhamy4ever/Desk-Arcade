@@ -47,10 +47,18 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
 }) => {
   const particlesRef = useRef(new ParticleSystem(140, 10));
   const lastGoalRef = useRef(0);
+  const smoothBallRef = useRef<{ x: number; y: number } | null>(null);
+  const smoothPlayersRef = useRef<Record<string, { x: number; y: number; angle: number }>>({});
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'STEP_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -124,29 +132,51 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
           ctx.fillStyle = 'rgba(244,63,94,0.3)';
           ctx.fillRect(width - 12, 64, 12, 92);
 
+          const k = Math.min(1, dt * 22);
           for (const p of view.players) {
+            const sp = smoothPlayersRef.current[p.id];
+            let sx = p.x;
+            let sy = p.y;
+            let sa = p.angle;
+            if (sp && Math.hypot(p.x - sp.x, p.y - sp.y) < 80) {
+              sx = sp.x + (p.x - sp.x) * k;
+              sy = sp.y + (p.y - sp.y) * k;
+              const da = Math.atan2(Math.sin(p.angle - sp.angle), Math.cos(p.angle - sp.angle));
+              sa = sp.angle + da * k;
+            }
+            smoothPlayersRef.current[p.id] = { x: sx, y: sy, angle: sa };
+
             // Direction chevron
-            const ax = p.x + Math.cos(p.angle) * 24;
-            const ay = p.y + Math.sin(p.angle) * 24;
+            const ax = sx + Math.cos(sa) * 24;
+            const ay = sy + Math.sin(sa) * 24;
             ctx.strokeStyle = p.sprinting ? '#FACC15' : '#FFFFFF';
             ctx.lineWidth = 3.5;
             ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
+            ctx.moveTo(sx, sy);
             ctx.lineTo(ax, ay);
             ctx.stroke();
 
             ctx.fillStyle = p.color;
             ctx.beginPath();
-            ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+            ctx.arc(sx, sy, 14, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#FFFFFF';
             ctx.lineWidth = 2;
             ctx.stroke();
           }
 
+          const sb = smoothBallRef.current;
+          let bx = view.ball.x;
+          let by = view.ball.y;
+          if (sb && Math.hypot(view.ball.x - sb.x, view.ball.y - sb.y) < 80) {
+            bx = sb.x + (view.ball.x - sb.x) * k;
+            by = sb.y + (view.ball.y - sb.y) * k;
+          }
+          smoothBallRef.current = { x: bx, y: by };
+
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(view.ball.x, view.ball.y, 10, 0, Math.PI * 2);
+          ctx.arc(bx, by, 10, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = '#0B0E14';
           ctx.lineWidth = 2;

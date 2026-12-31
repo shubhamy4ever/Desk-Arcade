@@ -17,6 +17,23 @@ import { pickDistinctColor } from './colors';
 
 const MAX_LOG_ENTRIES = 200;
 const MAX_CHAT_MESSAGES = 50;
+const EMPTY_EVENTS: GameEvent[] = [];
+const EMPTY_LOG: GameLogEntry[] = [];
+/** High-frequency real-time simulation/pointer actions must never spam logs, GC arrays, or SFX. */
+const HIGH_FREQ_ACTIONS = new Set([
+  'STEP_SIM',
+  'TICK_SIM',
+  'TICK',
+  'MOVE_MALLET',
+  'MOVE',
+  'AIM',
+  'CHARGE_DOWN',
+  'CHARGE_UP',
+  'SPRINT_DOWN',
+  'SPRINT_UP',
+  'FLIP_DOWN',
+  'FLIP_UP',
+]);
 const BOT_NAMES = ['Byte', 'Pixel', 'Nova', 'Zed', 'Echo', 'Chip', 'Volt'];
 const BOT_EMOJIS = ['🤖', '🦾', '⚙️', '🛸', '🎯', '💻', '🔋'];
 const LOCAL_NAMES = ['Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'];
@@ -752,31 +769,52 @@ export function hostReduce(
       }
 
       const winnerId = plugin.getWinnerId(result.state);
-      const nextEvents = [...(result.events || [])];
-      const actor = state.players.find((p) => p.playerId === action.playerId);
-      const pluginLogs = plugin.formatLog
-        ? plugin.formatLog(nextEvents, result.state)
-        : [];
+      const rawEvents = result.events;
+      const hasEvents = Boolean(rawEvents && rawEvents.length > 0);
+      const nextEvents = hasEvents ? rawEvents! : EMPTY_EVENTS;
+      const actionType =
+        action.action && typeof action.action === 'object'
+          ? (action.action as { type?: unknown }).type
+          : undefined;
+      const isHighFreq =
+        typeof actionType === 'string' && HIGH_FREQ_ACTIONS.has(actionType);
+
+      const pluginLogs =
+        hasEvents && plugin.formatLog ? plugin.formatLog(nextEvents, result.state) : [];
+      const actor =
+        pluginLogs.length === 0 && !isHighFreq
+          ? state.players.find((p) => p.playerId === action.playerId)
+          : undefined;
       const newLogEntries =
         pluginLogs.length > 0
           ? pluginLogs
-          : formatFallbackLogEntries(plugin, nextEvents, action.action, actor, now);
-      const combinedLog = [...state.activeGame.log, ...newLogEntries];
-      if (winnerId) {
-        const winner = state.players.find((p) => p.playerId === winnerId);
-        if (
-          winner &&
-          !newLogEntries.some((entry) => entry.tone === 'success' && entry.text.includes('won'))
-        ) {
-          combinedLog.push({
-            id: `log_win_${now}_${winnerId}`,
-            text: `🏆 ${winner.nickname} won the match!`,
-            tone: 'success',
-            actorName: winner.nickname,
-            actorColor: winner.color,
-            timestamp: now,
-          });
+          : isHighFreq && !hasEvents
+            ? EMPTY_LOG
+            : formatFallbackLogEntries(plugin, nextEvents, action.action, actor, now);
+
+      let nextLog = state.activeGame.log;
+      if (newLogEntries.length > 0 || winnerId) {
+        const merged =
+          newLogEntries.length > 0
+            ? [...state.activeGame.log, ...newLogEntries]
+            : [...state.activeGame.log];
+        if (winnerId) {
+          const winner = state.players.find((p) => p.playerId === winnerId);
+          if (
+            winner &&
+            !newLogEntries.some((entry) => entry.tone === 'success' && entry.text.includes('won'))
+          ) {
+            merged.push({
+              id: `log_win_${now}_${winnerId}`,
+              text: `🏆 ${winner.nickname} won the match!`,
+              tone: 'success',
+              actorName: winner.nickname,
+              actorColor: winner.color,
+              timestamp: now,
+            });
+          }
         }
+        nextLog = merged.length > MAX_LOG_ENTRIES ? merged.slice(-MAX_LOG_ENTRIES) : merged;
       }
 
       const nextTurnOwnerId = plugin.getCurrentTurnPlayerId
@@ -820,7 +858,7 @@ export function hostReduce(
             ...state.activeGame,
             state: result.state,
             events: nextEvents,
-            log: combinedLog.slice(-MAX_LOG_ENTRIES),
+            log: nextLog,
             winnerId,
             turnOwnerId: nextTurnOwnerId,
             turnDeadline: nextDeadline,

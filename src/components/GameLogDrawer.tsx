@@ -37,7 +37,7 @@ const SYS_LEVEL_CLASS: Record<SystemLogLevel, string> = {
   error: 'border-rose-500/45 bg-rose-500/15 text-rose-200',
 };
 
-export const GameLogDrawer: React.FC<GameLogDrawerProps> = ({
+export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
   open,
   entries,
   roomCode,
@@ -46,14 +46,18 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<'match' | 'system'>('match');
-  const [sysEntries, setSysEntries] = useState<SystemLogEntry[]>(() => systemLog.getEntries());
+  const [sysEntries, setSysEntries] = useState<SystemLogEntry[]>(() =>
+    open ? systemLog.getEntries() : []
+  );
   const [copied, setCopied] = useState(false);
   const matchEndRef = useRef<HTMLDivElement | null>(null);
   const sysEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (!open || tab !== 'system') return;
+    setSysEntries(systemLog.getEntries());
     return systemLog.subscribe(setSysEntries);
-  }, []);
+  }, [open, tab]);
 
   useEffect(() => {
     if (!open) return;
@@ -232,4 +236,4 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = ({
       </div>
     </div>
   );
-};
+});

@@ -45,10 +45,18 @@ const PingPongBoard: React.FC<GameBoardProps<PingPongState, PingPongAction>> = (
   dispatch,
 }) => {
   const particlesRef = useRef(new ParticleSystem(80, 6));
+  const smoothBallRef = useRef<{ x: number; y: number } | null>(null);
+  const smoothPaddlesRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'STEP_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -84,21 +92,34 @@ const PingPongBoard: React.FC<GameBoardProps<PingPongState, PingPongAction>> = (
           ctx.stroke();
           ctx.setLineDash([]);
 
-          particlesRef.current.trailDot(view.ball.x, view.ball.y, view.rallyCount >= 8 ? '#FACC15' : '#34D399', 5, 0.16);
+          const k = Math.min(1, dt * 26);
+          const sb = smoothBallRef.current;
+          let bx = view.ball.x;
+          let by = view.ball.y;
+          if (sb && Math.hypot(view.ball.x - sb.x, view.ball.y - sb.y) < 90) {
+            bx = sb.x + (view.ball.x - sb.x) * k;
+            by = sb.y + (view.ball.y - sb.y) * k;
+          }
+          smoothBallRef.current = { x: bx, y: by };
+
+          particlesRef.current.trailDot(bx, by, view.rallyCount >= 8 ? '#FACC15' : '#34D399', 5, 0.14);
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
 
           for (const p of view.paddles) {
             const py = p.team === 0 ? height - 22 : 22;
+            const prevX = smoothPaddlesRef.current[p.id];
+            const px = prevX !== undefined && Math.abs(p.x - prevX) < 100 ? prevX + (p.x - prevX) * k : p.x;
+            smoothPaddlesRef.current[p.id] = px;
             ctx.fillStyle = p.color;
             ctx.beginPath();
-            ctx.roundRect(p.x - 32, py - 6, 64, 12, 6);
+            ctx.roundRect(px - 32, py - 6, 64, 12, 6);
             ctx.fill();
           }
 
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(view.ball.x, view.ball.y, 9, 0, Math.PI * 2);
+          ctx.arc(bx, by, 9, 0, Math.PI * 2);
           ctx.fill();
         }}
       />

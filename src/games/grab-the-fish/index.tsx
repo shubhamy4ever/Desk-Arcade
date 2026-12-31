@@ -48,10 +48,17 @@ const GrabFishBoard: React.FC<GameBoardProps<GrabFishState, GrabFishAction>> = (
 }) => {
   const particlesRef = useRef(new ParticleSystem(130, 12));
   const lastSeqRef = useRef(0);
+  const smoothFishRef = useRef<Record<number, number>>({});
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'TICK_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'TICK_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -141,9 +148,14 @@ const GrabFishBoard: React.FC<GameBoardProps<GrabFishState, GrabFishAction>> = (
           ctx.setLineDash([]);
 
           // Swimming Fish
+          const k = Math.min(1, dt * 20);
           for (const f of view.fish) {
-            const fx = cx + Math.cos(f.angle) * trackR;
-            const fy = cy + Math.sin(f.angle) * trackR;
+            const prev = smoothFishRef.current[f.id] ?? f.angle;
+            const da = Math.atan2(Math.sin(f.angle - prev), Math.cos(f.angle - prev));
+            const sa = prev + da * k;
+            smoothFishRef.current[f.id] = sa;
+            const fx = cx + Math.cos(sa) * trackR;
+            const fy = cy + Math.sin(sa) * trackR;
             ctx.font = '26px serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';

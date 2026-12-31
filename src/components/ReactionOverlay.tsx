@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ReactionEvent } from '../types/protocol';
 
-export const ReactionOverlay: React.FC<{ reactions: ReactionEvent[] }> = ({
+export const ReactionOverlay: React.FC<{ reactions: ReactionEvent[] }> = React.memo(({
   reactions,
 }) => {
   if (reactions.length === 0) return null;
@@ -30,5 +30,5 @@ export const ReactionOverlay: React.FC<{ reactions: ReactionEvent[] }> = ({
       </div>
     </div>
   );
-};
+});
 

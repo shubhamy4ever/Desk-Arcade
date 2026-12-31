@@ -8,7 +8,7 @@ interface RulesModalProps {
   onClose: () => void;
 }
 
-export const RulesModal: React.FC<RulesModalProps> = ({ open, plugin, onClose }) => {
+export const RulesModal: React.FC<RulesModalProps> = React.memo(({ open, plugin, onClose }) => {
   if (!open || !plugin) return null;
 
   return (
@@ -70,5 +70,5 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, plugin, onClose })
       </div>
     </div>
   );
-};
+});
 

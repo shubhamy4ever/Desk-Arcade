@@ -68,7 +68,6 @@ const SnakeBoard: React.FC<GameBoardProps<SnakeBattleState, SnakeBattleAction>> 
                   className="aspect-square rounded-[2px]"
                   style={{
                     backgroundColor: color || (isFood ? '#F43F5E' : '#0F172A'),
-                    boxShadow: color ? `0 0 6px ${color}88` : isFood ? '0 0 8px #F43F5E' : undefined,
                   }}
                 />
               );

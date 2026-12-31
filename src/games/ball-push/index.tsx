@@ -17,10 +17,17 @@ const BallPushBoard: React.FC<GameBoardProps<BallPushState, BallPushAction>> = (
   dispatch,
 }) => {
   const holdStartRef = useRef<number>(0);
+  const smoothBallRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'STEP_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -46,7 +53,17 @@ const BallPushBoard: React.FC<GameBoardProps<BallPushState, BallPushAction>> = (
         logicalHeight={340}
         className="w-full max-w-[300px] rounded-3xl border-2 border-emerald-500/40 bg-[#0B111A]"
         style={{ aspectRatio: '280 / 340' }}
-        onFrame={({ ctx, width, height }) => {
+        onFrame={({ ctx, width, height, dt }) => {
+          const k = Math.min(1, dt * 22);
+          const sb = smoothBallRef.current;
+          let bx = view.ball.x;
+          let by = view.ball.y;
+          if (sb && Math.hypot(view.ball.x - sb.x, view.ball.y - sb.y) < 80) {
+            bx = sb.x + (view.ball.x - sb.x) * k;
+            by = sb.y + (view.ball.y - sb.y) * k;
+          }
+          smoothBallRef.current = { x: bx, y: by };
+
           ctx.clearRect(0, 0, width, height);
           // Goal zones
           ctx.fillStyle = 'rgba(244,63,94,0.2)';
@@ -57,7 +74,7 @@ const BallPushBoard: React.FC<GameBoardProps<BallPushState, BallPushAction>> = (
           // Heavy Glowing GREEN BALL
           ctx.fillStyle = '#22C55E';
           ctx.beginPath();
-          ctx.arc(view.ball.x, view.ball.y, 26, 0, Math.PI * 2);
+          ctx.arc(bx, by, 26, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = '#86EFAC';
           ctx.lineWidth = 4;

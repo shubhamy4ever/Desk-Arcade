@@ -119,23 +119,26 @@ export function useDeskArcade() {
     setSyncedPlayerId(viewPlayerId);
     setRoomView(hostView);
 
-    // Keep local in-memory transport seats synced in Pass & Play mode
+    // Keep local in-memory transport seats synced in Pass & Play mode (skip redundant registerSeat on ticks)
     const localTransport = localTransportRef.current;
     if (isPassAndPlayRef.current && localTransport) {
       localTransport.setActivePlayerId(viewPlayerId);
-      for (const p of state.players) {
-        const cid = localTransport.registerSeat({
-          playerId: p.playerId,
-          nickname: p.nickname,
-          color: p.color,
-          emoji: p.emoji,
-          isBot: Boolean(p.isBot),
-        });
-        localTransport.sendFromHost(cid, {
-          type: 'SYNC_STATE',
-          room: projectStateForPlayer(state, p.playerId, GAME_PLUGIN_MAP),
-          youPlayerId: p.playerId,
-        });
+      const isLiveTick = state.activeGame && !state.activeGame.turnOwnerId;
+      if (!isLiveTick) {
+        for (const p of state.players) {
+          const cid = localTransport.registerSeat({
+            playerId: p.playerId,
+            nickname: p.nickname,
+            color: p.color,
+            emoji: p.emoji,
+            isBot: Boolean(p.isBot),
+          });
+          localTransport.sendFromHost(cid, {
+            type: 'SYNC_STATE',
+            room: projectStateForPlayer(state, p.playerId, GAME_PLUGIN_MAP),
+            youPlayerId: p.playerId,
+          });
+        }
       }
     }
 
@@ -170,11 +173,11 @@ export function useDeskArcade() {
       }
       const prevWinner = current.activeGame?.winnerId ?? null;
       const prevTurn = current.activeGame?.turnOwnerId ?? null;
-      const prevLogLen = current.activeGame?.log.length ?? 0;
+      const prevLog = current.activeGame?.log;
       hostStateRef.current = result.state;
       broadcastProjectedStates(result.state);
 
-      // Optional opt-in sound & haptics feedback
+      // Optional opt-in sound & haptics feedback (skip silently on high-freq sim ticks)
       if (result.state.activeGame) {
         const nextWinner = result.state.activeGame.winnerId;
         const nextTurn = result.state.activeGame.turnOwnerId;
@@ -183,7 +186,7 @@ export function useDeskArcade() {
           const isMe = nextWinner === viewPlayerIdFallback(profileRef.current.playerId, result.state);
           playSound(isMe ? 'winFanfare' : 'loseTone');
           triggerHaptic([40, 60, 40]);
-        } else if (logs.length > prevLogLen) {
+        } else if (logs !== prevLog && logs.length > 0) {
           const newest = logs[logs.length - 1];
           if (newest.tone === 'danger') {
             playSound('explosion');
@@ -197,7 +200,7 @@ export function useDeskArcade() {
           } else if (nextTurn !== prevTurn && nextTurn === profileRef.current.playerId) {
             playSound('countdown');
             triggerHaptic(18);
-          } else {
+          } else if (nextTurn !== null) {
             playSound('tap');
           }
         }
@@ -881,6 +884,11 @@ export function useDeskArcade() {
       }
 
       // Simultaneous / non-turn-based game: let each bot act if it has a pending move
+      const isLiveSim =
+        plugin.category === 'arcade' ||
+        plugin.category === 'physics' ||
+        gameId === 'snake-battle' ||
+        gameId === 'minesweeper-battle';
       const bots = current.players.filter((p) => p.isBot);
       for (const bot of bots) {
         const latest = hostStateRef.current;
@@ -895,7 +903,9 @@ export function useDeskArcade() {
         if (move) {
           const ok = applyHostAction({ type: 'GAME_ACTION', playerId: bot.playerId, action: move });
           if (ok) {
-            systemLog.bot(gameId, `${bot.nickname} acted`);
+            if (!isLiveSim) {
+              systemLog.bot(gameId, `${bot.nickname} acted`);
+            }
             botStallRef.current = null;
           }
         }

@@ -10,7 +10,7 @@ interface ChatDrawerProps {
   onClose: () => void;
 }
 
-export const ChatDrawer: React.FC<ChatDrawerProps> = ({
+export const ChatDrawer: React.FC<ChatDrawerProps> = React.memo(({
   open,
   messages,
   myPlayerId,
@@ -133,5 +133,5 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
       </div>
     </div>
   );
-};
+});
 

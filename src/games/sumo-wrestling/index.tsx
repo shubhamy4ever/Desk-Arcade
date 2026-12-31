@@ -60,10 +60,17 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
   const shakeRef = useRef(new ScreenShakeController());
   const hitStopRef = useRef(new HitStopController());
   const lastColRef = useRef(0);
+  const smoothWrestlersRef = useRef<Record<string, { x: number; y: number; angle: number }>>({});
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'STEP_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -147,20 +154,33 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
           ctx.lineWidth = shrinking ? 10 : 8;
           ctx.stroke();
 
+          const k = Math.min(1, dt * 22);
           for (const w of view.wrestlers) {
             if (!w.alive) continue;
-            const ax = w.x + Math.cos(w.angle) * (w.radius + 11);
-            const ay = w.y + Math.sin(w.angle) * (w.radius + 11);
+            const sw = smoothWrestlersRef.current[w.id];
+            let sx = w.x;
+            let sy = w.y;
+            let sa = w.angle;
+            if (sw && Math.hypot(w.x - sw.x, w.y - sw.y) < 80) {
+              sx = sw.x + (w.x - sw.x) * k;
+              sy = sw.y + (w.y - sw.y) * k;
+              const da = Math.atan2(Math.sin(w.angle - sw.angle), Math.cos(w.angle - sw.angle));
+              sa = sw.angle + da * k;
+            }
+            smoothWrestlersRef.current[w.id] = { x: sx, y: sy, angle: sa };
+
+            const ax = sx + Math.cos(sa) * (w.radius + 11);
+            const ay = sy + Math.sin(sa) * (w.radius + 11);
             ctx.strokeStyle = w.charging ? '#FFFFFF' : w.color;
             ctx.lineWidth = 4;
             ctx.beginPath();
-            ctx.moveTo(w.x, w.y);
+            ctx.moveTo(sx, sy);
             ctx.lineTo(ax, ay);
             ctx.stroke();
 
             ctx.fillStyle = w.color;
             ctx.beginPath();
-            ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
+            ctx.arc(sx, sy, w.radius, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#0B0E14';
             ctx.lineWidth = 3;
@@ -169,7 +189,7 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
             ctx.font = '18px serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(w.emoji, w.x, w.y);
+            ctx.fillText(w.emoji, sx, sy);
           }
 
           particlesRef.current.update(dt);

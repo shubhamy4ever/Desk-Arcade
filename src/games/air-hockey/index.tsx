@@ -48,10 +48,18 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
   const particlesRef = useRef(new ParticleSystem(110, 8));
   const lastGoalRef = useRef(0);
   const draggingRef = useRef(false);
+  const smoothPuckRef = useRef<{ x: number; y: number } | null>(null);
+  const smoothMalletsRef = useRef<Record<string, { x: number; y: number }>>({});
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'STEP_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -104,14 +112,33 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
           ctx.fillStyle = 'rgba(34,211,238,0.38)';
           ctx.fillRect(88, height - 10, 104, 10);
 
-          particlesRef.current.trailDot(view.puck.x, view.puck.y, '#FFFFFF', 7, 0.16);
+          const k = Math.min(1, dt * 26);
+          const sp = smoothPuckRef.current;
+          let px = view.puck.x;
+          let py = view.puck.y;
+          if (sp && Math.hypot(view.puck.x - sp.x, view.puck.y - sp.y) < 90) {
+            px = sp.x + (view.puck.x - sp.x) * k;
+            py = sp.y + (view.puck.y - sp.y) * k;
+          }
+          smoothPuckRef.current = { x: px, y: py };
+
+          particlesRef.current.trailDot(px, py, '#FFFFFF', 7, 0.14);
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
 
           for (const m of view.mallets) {
+            const sm = smoothMalletsRef.current[m.id];
+            let mx = m.x;
+            let my = m.y;
+            if (sm && Math.hypot(m.x - sm.x, m.y - sm.y) < 90) {
+              mx = sm.x + (m.x - sm.x) * k;
+              my = sm.y + (m.y - sm.y) * k;
+            }
+            smoothMalletsRef.current[m.id] = { x: mx, y: my };
+
             ctx.fillStyle = m.color;
             ctx.beginPath();
-            ctx.arc(m.x, m.y, 20, 0, Math.PI * 2);
+            ctx.arc(mx, my, 20, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#FFFFFF';
             ctx.lineWidth = 3;
@@ -120,7 +147,7 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
 
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(view.puck.x, view.puck.y, 12, 0, Math.PI * 2);
+          ctx.arc(px, py, 12, 0, Math.PI * 2);
           ctx.fill();
         }}
       />

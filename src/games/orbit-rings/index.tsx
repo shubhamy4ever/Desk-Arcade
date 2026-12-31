@@ -23,7 +23,13 @@ const OrbitBoard: React.FC<GameBoardProps<OrbitState, OrbitAction>> = ({
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'TICK_SIM', dtMs: 33 }), 33);
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dtMs = Math.min(64, Math.max(16, now - last));
+      last = now;
+      dispatch({ type: 'TICK_SIM', dtMs });
+    }, 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
@@ -92,8 +98,9 @@ const OrbitBoard: React.FC<GameBoardProps<OrbitState, OrbitAction>> = ({
             const r = Math.min(cellW, cellH) * 0.36;
 
             const prev = smoothAnglesRef.current[p.id] ?? p.orbAngle;
-            smoothAnglesRef.current[p.id] = p.orbAngle;
-            void prev;
+            const delta = Math.atan2(Math.sin(p.orbAngle - prev), Math.cos(p.orbAngle - prev));
+            const smoothAngle = prev + delta * Math.min(1, dt * 20);
+            smoothAnglesRef.current[p.id] = smoothAngle;
 
             const locked = view.simTimeMs < p.lockoutUntilMs;
             // Ring Base
@@ -112,8 +119,8 @@ const OrbitBoard: React.FC<GameBoardProps<OrbitState, OrbitAction>> = ({
             ctx.stroke();
 
             // Orbiting white orb
-            const ox = cx + Math.cos(p.orbAngle) * r;
-            const oy = cy + Math.sin(p.orbAngle) * r;
+            const ox = cx + Math.cos(smoothAngle) * r;
+            const oy = cy + Math.sin(smoothAngle) * r;
             ctx.fillStyle = '#FFFFFF';
             ctx.beginPath();
             ctx.arc(ox, oy, 8, 0, Math.PI * 2);
