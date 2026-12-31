@@ -28,6 +28,7 @@
     "zustand": "^5.1.1"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
     "@tailwindcss/vite": "^4.1.8",
     "@types/matter-js": "^0.20.2",
     "@types/node": "^22.15.29",
