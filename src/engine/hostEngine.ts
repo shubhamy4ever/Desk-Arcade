@@ -15,7 +15,7 @@ import type {
 import type { GamePlugin } from '../games/types';
 import { pickDistinctColor } from './colors';
 
-const MAX_LOG_ENTRIES = 60;
+const MAX_LOG_ENTRIES = 200;
 const MAX_CHAT_MESSAGES = 50;
 const BOT_NAMES = ['Byte', 'Pixel', 'Nova', 'Zed', 'Echo', 'Chip', 'Volt'];
 const BOT_EMOJIS = ['🤖', '🦾', '⚙️', '🛸', '🎯', '💻', '🔋'];
@@ -78,6 +78,69 @@ export interface HostEngineResult {
   error?: string;
   events?: GameEvent[];
   chatMessage?: ChatMessage;
+}
+
+function formatFallbackLogEntries(
+  plugin: GamePlugin,
+  events: GameEvent[],
+  action: unknown,
+  actor: RoomPlayer | undefined,
+  now: number
+): GameLogEntry[] {
+  const actorName = actor?.nickname ?? 'Player';
+  const actorColor = actor?.color;
+
+  if (events.length > 0) {
+    const entries: GameLogEntry[] = [];
+    for (const evt of events.slice(0, 6)) {
+      const p = (evt.payload && typeof evt.payload === 'object' ? evt.payload : {}) as Record<string, unknown>;
+      const humanType = evt.type
+        .toLowerCase()
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+      const detail =
+        typeof p.message === 'string'
+          ? p.message
+          : typeof p.text === 'string'
+            ? p.text
+            : typeof p.reason === 'string'
+              ? p.reason
+              : '';
+      const text = detail ? `${actorName}: ${detail}` : `${actorName} — ${humanType}`;
+      const lower = `${evt.type} ${detail}`.toLowerCase();
+      const tone: GameLogEntry['tone'] =
+        /win|victory|solved|match|goal|score|caught/.test(lower)
+          ? 'success'
+          : /boom|eliminat|bomb|trap|fail|out|lose|foul|chomped|explosion/.test(lower)
+            ? 'danger'
+            : /warn|skip|timer|dispute|pass|bluff|nope|steal/.test(lower)
+              ? 'warning'
+              : 'neutral';
+      entries.push({
+        id: `log_auto_${evt.id}_${Math.random().toString(36).slice(2, 5)}`,
+        text,
+        tone,
+        actorName,
+        actorColor,
+        timestamp: evt.timestamp || now,
+      });
+    }
+    return entries;
+  }
+
+  // Even when a plugin emitted zero events, record a compact readable action line
+  const a = (action && typeof action === 'object' ? action : {}) as Record<string, unknown>;
+  const actType = typeof a.type === 'string' ? a.type.toLowerCase().replace(/_/g, ' ') : 'played a move';
+  return [
+    {
+      id: `log_act_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      text: `${plugin.icon} ${actorName} ${actType}`,
+      tone: 'neutral',
+      actorName,
+      actorColor,
+      timestamp: now,
+    },
+  ];
 }
 
 function generateRoomCode(): string {
@@ -689,9 +752,14 @@ export function hostReduce(
 
       const winnerId = plugin.getWinnerId(result.state);
       const nextEvents = [...(result.events || [])];
-      const newLogEntries = plugin.formatLog
+      const actor = state.players.find((p) => p.playerId === action.playerId);
+      const pluginLogs = plugin.formatLog
         ? plugin.formatLog(nextEvents, result.state)
         : [];
+      const newLogEntries =
+        pluginLogs.length > 0
+          ? pluginLogs
+          : formatFallbackLogEntries(plugin, nextEvents, action.action, actor, now);
       const combinedLog = [...state.activeGame.log, ...newLogEntries];
       if (winnerId) {
         const winner = state.players.find((p) => p.playerId === winnerId);

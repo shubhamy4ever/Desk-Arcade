@@ -75,6 +75,22 @@ export const hostelMafiaPlugin: GamePlugin<MafiaState, ReturnType<typeof project
   reduce: (s, a, id) => reduceMafia(s, a, id),
   projectForPlayer: projectMafia,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    const me = s.players.find((p) => p.id === botId);
+    if (!me || !me.alive || s.phase === 'finished') return null;
+    if (s.phase === 'night') {
+      if (me.role === 'villager' || s.nightActions[botId]) return null;
+      const targets = s.players.filter((p) => p.alive && (me.role === 'doctor' || p.id !== botId));
+      if (targets.length === 0) return null;
+      return { type: 'NIGHT_ACT', targetPlayerId: targets[(s.day + botId.length) % targets.length].id };
+    }
+    if (s.phase === 'day-vote' && !s.votes[botId]) {
+      const targets = s.players.filter((p) => p.alive && p.id !== botId);
+      if (targets.length === 0) return null;
+      return { type: 'VOTE', targetPlayerId: targets[(s.day + botId.length) % targets.length].id };
+    }
+    return null;
+  },
   renderBoard: MafiaBoard,
 };
 

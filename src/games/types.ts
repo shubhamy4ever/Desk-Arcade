@@ -1,5 +1,6 @@
 import type React from 'react';
 import type {
+  BotDifficulty,
   GameCategory,
   GameEvent,
   GameLogEntry,
@@ -53,6 +54,13 @@ export interface GamePlugin<
   projectForPlayer: (state: TState, playerId: string) => TPublicView;
   getWinnerId: (state: TState) => string | null;
   getCurrentTurnPlayerId?: (state: TState) => string | null;
+  /** Standardized bot action selector supporting difficulty tiers. */
+  getBotAction?: (
+    state: TState,
+    botPlayerId: string,
+    difficulty: BotDifficulty
+  ) => TAction | null;
+  /** Legacy alias kept for existing game plugins. */
   getBotMove?: (state: TState, botPlayerId: string) => TAction | null;
   getAutoMove?: (state: TState, playerId: string) => TAction | null;
   formatLog?: (events: GameEvent[], state: TState) => GameLogEntry[];

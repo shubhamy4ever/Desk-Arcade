@@ -195,8 +195,10 @@ export const tambolaPlugin: GamePlugin<
     if (!s.claims['mid-line'] && rowDone(1)) return { type: 'CLAIM', claim: 'mid-line' };
     if (!s.claims['bot-line'] && rowDone(2)) return { type: 'CLAIM', claim: 'bot-line' };
     if (!s.claims['early-5'] && allMarked >= 5) return { type: 'CLAIM', claim: 'early-5' };
+    if (s.players[0]?.id === botId && s.pool.length > 0) return { type: 'CALL_NEXT' };
     return null;
   },
+  getAutoMove: (s) => (!s.winnerId && s.pool.length > 0 ? { type: 'CALL_NEXT' } : null),
   renderBoard: TambolaBoard,
   renderSettings: TambolaSettings,
 };

@@ -89,6 +89,23 @@ export const memeClashPlugin: GamePlugin<MemeClashState, ReturnType<typeof proje
   reduce: (s, a, id) => reduceMeme(s, a, id),
   projectForPlayer: projectMeme,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    if (s.phase === 'caption' && !s.captions[botId]) {
+      const lines = [
+        'When Wi-Fi drops right before Save',
+        'Me pretending to read the long email',
+        'Just one quick meeting they said',
+        'Deploying on Friday like a legend',
+      ];
+      return { type: 'SUBMIT', text: lines[(s.round + botId.length) % lines.length] };
+    }
+    if (s.phase === 'vote' && !s.votes[botId]) {
+      const choices = s.shuffledOrder.filter((id) => id !== botId);
+      if (choices.length === 0) return null;
+      return { type: 'VOTE', authorId: choices[(s.round + botId.length) % choices.length] };
+    }
+    return null;
+  },
   renderBoard: MemeBoard,
 };
 

@@ -108,6 +108,40 @@ export const drawAndGuessPlugin: GamePlugin<DrawGuessState, ReturnType<typeof pr
   reduce: (s, a, id) => reduceDrawGuess(s, a, id),
   projectForPlayer: projectDrawGuess,
   getWinnerId: (s) => s.winnerId,
+  getBotAction: (s, botId, diff) => {
+    if (s.phase === 'finished') return null;
+    const drawer = s.players[s.drawerIndex];
+    if (drawer?.id === botId) {
+      if (s.strokes.length < 2) {
+        return {
+          type: 'STROKE',
+          stroke: {
+            color: drawer.color,
+            points: [
+              { x: 60 + s.strokes.length * 40, y: 80 },
+              { x: 160, y: 140 },
+              { x: 220, y: 90 },
+            ],
+          },
+        };
+      }
+      return { type: 'NEXT_ROUND' };
+    }
+    if (s.guessedIds.includes(botId)) return null;
+    const solveChance = diff === 'smart' ? 0.5 : diff === 'normal' ? 0.28 : 0.12;
+    const guess =
+      Math.random() < solveChance
+        ? s.secretWord
+        : ['chair', 'apple', 'house', 'river'][s.guesses.length % 4];
+    return { type: 'GUESS', text: guess };
+  },
+  getBotMove: (s, botId) => {
+    if (s.phase === 'finished') return null;
+    const drawer = s.players[s.drawerIndex];
+    if (drawer?.id === botId) return { type: 'NEXT_ROUND' };
+    if (s.guessedIds.includes(botId)) return null;
+    return { type: 'GUESS', text: s.guesses.length >= 2 ? s.secretWord : 'table' };
+  },
   renderBoard: DrawBoard,
 };
 

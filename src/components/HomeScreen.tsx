@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Bot, Gamepad2, Radio, RotateCcw, Smartphone, Users, WifiOff } from 'lucide-react';
+import { playSfx, playTestSound } from '../audio/sfxEngine';
 import { AVATAR_EMOJIS, PLAYER_COLORS } from '../engine/colors';
 import { parseHostAddress, type SavedRoomTarget, type UserPreferences } from '../network/storage';
 import type { PlayerProfile } from '../types/protocol';
@@ -289,34 +290,67 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Silent Desk Preferences */}
         {prefs && onUpdatePrefs && (
-          <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-400 pt-1">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={prefs.soundEnabled}
-                onChange={(e) => onUpdatePrefs({ soundEnabled: e.target.checked })}
-                className="accent-cyan-400"
-              />
-              SFX (Hangout)
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={prefs.hapticsEnabled}
-                onChange={(e) => onUpdatePrefs({ hapticsEnabled: e.target.checked })}
-                className="accent-cyan-400"
-              />
-              Haptics
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={prefs.reducedMotion}
-                onChange={(e) => onUpdatePrefs({ reducedMotion: e.target.checked })}
-                className="accent-cyan-400"
-              />
-              Reduced Motion
-            </label>
+          <div className="glass-panel rounded-2xl px-3.5 py-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-300">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={prefs.soundEnabled}
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
+                    onUpdatePrefs({ soundEnabled: enabled });
+                    if (enabled) playTestSound();
+                  }}
+                  className="accent-cyan-400"
+                />
+                SFX
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={prefs.hapticsEnabled}
+                  onChange={(e) => onUpdatePrefs({ hapticsEnabled: e.target.checked })}
+                  className="accent-cyan-400"
+                />
+                Haptics
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={prefs.reducedMotion}
+                  onChange={(e) => onUpdatePrefs({ reducedMotion: e.target.checked })}
+                  className="accent-cyan-400"
+                />
+                Reduced Motion
+              </label>
+            </div>
+            {prefs.soundEnabled && (
+              <div className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80">
+                <span className="text-[10px] uppercase tracking-wider text-slate-400 shrink-0">
+                  Volume
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round((prefs.soundVolume ?? 0.7) * 100)}
+                  onChange={(e) =>
+                    onUpdatePrefs({ soundVolume: Number(e.target.value) / 100 })
+                  }
+                  className="flex-1 accent-cyan-400 h-1.5 cursor-pointer"
+                />
+                <span className="text-[10px] font-mono text-slate-300 w-7 text-right">
+                  {Math.round((prefs.soundVolume ?? 0.7) * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => playSfx('score', true)}
+                  className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 hover:bg-cyan-500/25 px-2 py-0.5 text-[10px] font-bold text-cyan-200 cursor-pointer"
+                >
+                  Test
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

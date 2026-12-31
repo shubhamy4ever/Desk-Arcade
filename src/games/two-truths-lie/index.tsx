@@ -98,6 +98,28 @@ export const twoTruthsLiePlugin: GamePlugin<TwoTruthsState, ReturnType<typeof pr
   reduce: (s, a, id) => reduceTwoTruths(s, a, id),
   projectForPlayer: projectTwoTruths,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    if (s.phase === 'finished') return null;
+    const author = s.players[s.authorIndex];
+    if (s.phase === 'submit' && botId === author.id) {
+      return {
+        type: 'SUBMIT',
+        statements: [
+          'I once solved a Rubik’s cube under a minute.',
+          'I own three pet turtles on my desk.',
+          'I love spicy midnight Maggi.',
+        ],
+        lieIndex: 1,
+      };
+    }
+    if (s.phase === 'vote' && botId !== author.id && s.votes[botId] === undefined) {
+      return { type: 'VOTE', index: (botId.length + s.authorIndex) % 3 };
+    }
+    if (s.phase === 'reveal') {
+      return { type: 'NEXT' };
+    }
+    return null;
+  },
   renderBoard: TwoTruthsBoard,
 };
 

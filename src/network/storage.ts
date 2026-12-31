@@ -17,6 +17,7 @@ export interface SavedRoomTarget {
 export interface UserPreferences {
   hapticsEnabled: boolean;
   soundEnabled: boolean;
+  soundVolume: number;
   reducedMotion: boolean;
   keepScreenOn: boolean;
 }
@@ -24,6 +25,7 @@ export interface UserPreferences {
 export const DEFAULT_PREFS: UserPreferences = {
   hapticsEnabled: true,
   soundEnabled: false,
+  soundVolume: 0.7,
   reducedMotion: false,
   keepScreenOn: false,
 };
@@ -79,6 +81,10 @@ export function loadPreferences(): UserPreferences {
       return {
         hapticsEnabled: typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true,
         soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : false,
+        soundVolume:
+          typeof parsed.soundVolume === 'number' && Number.isFinite(parsed.soundVolume)
+            ? Math.max(0, Math.min(1, parsed.soundVolume))
+            : 0.7,
         reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : false,
         keepScreenOn: typeof parsed.keepScreenOn === 'boolean' ? parsed.keepScreenOn : false,
       };

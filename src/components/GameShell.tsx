@@ -13,6 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { playSfx } from '../audio/sfxEngine';
 import { getGamePlugin } from '../games/registry';
 import { QUICK_REACTIONS, type ReactionEvent, type RoomPublicView } from '../types/protocol';
 import { ChatDrawer } from './ChatDrawer';
@@ -26,8 +27,12 @@ interface GameShellProps {
   isHost: boolean;
   isPassAndPlay?: boolean;
   isMatchOver?: boolean;
+  onSelectPassPlayPlayer?: (playerId: string) => void;
   soundEnabled: boolean;
+  soundVolume?: number;
+  serverIp?: string;
   onToggleSound: () => void;
+  onChangeSoundVolume?: (volume: number) => void;
   reactions: ReactionEvent[];
   onDispatchAction: (action: unknown) => void;
   onSendReaction: (emoji: string) => void;
@@ -47,7 +52,9 @@ export const GameShell: React.FC<GameShellProps> = ({
   isHost,
   isPassAndPlay,
   isMatchOver,
+  onSelectPassPlayPlayer,
   soundEnabled,
+  serverIp,
   onToggleSound,
   reactions,
   onDispatchAction,
@@ -80,12 +87,19 @@ export const GameShell: React.FC<GameShellProps> = ({
   const turnOwner = active?.turnOwnerId
     ? room.players.find((p) => p.playerId === active.turnOwnerId)
     : undefined;
+  const localHumanPlayers = isPassAndPlay
+    ? room.players.filter((p) => !p.isBot)
+    : [];
+  const activePassPlayer =
+    isPassAndPlay && !turnOwner && localHumanPlayers.length > 1
+      ? room.players.find((p) => p.playerId === myPlayerId)
+      : undefined;
+  const activeHandoffPlayer = turnOwner && !turnOwner.isBot ? turnOwner : activePassPlayer;
   const needsHandoff = Boolean(
     isPassAndPlay &&
       !isMatchOver &&
-      turnOwner &&
-      !turnOwner.isBot &&
-      handoffRevealedFor !== turnOwner.playerId
+      activeHandoffPlayer &&
+      handoffRevealedFor !== activeHandoffPlayer.playerId
   );
   const winnerPlayer = isMatchOver && active?.winnerId
     ? room.players.find((p) => p.playerId === active.winnerId)
@@ -111,8 +125,14 @@ export const GameShell: React.FC<GameShellProps> = ({
       setRemainingSec(null);
       return;
     }
+    let lastTicked = -1;
     const tick = () => {
-      setRemainingSec(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+      const next = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemainingSec(next);
+      if (next > 0 && next <= 3 && next !== lastTicked) {
+        lastTicked = next;
+        playSfx('tick');
+      }
     };
     tick();
     const id = setInterval(tick, 250);
@@ -289,26 +309,59 @@ export const GameShell: React.FC<GameShellProps> = ({
         </div>
       )}
 
+      {/* Simultaneous-input Pass & Play Seat Switcher */}
+      {isPassAndPlay && !isMatchOver && !turnOwner && localHumanPlayers.length > 1 && onSelectPassPlayPlayer && (
+        <div className="flex items-center gap-1.5 px-3 py-1.5 overflow-x-auto border-b border-slate-800/70 bg-slate-950/80">
+          <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold shrink-0 mr-1">
+            Device Seat:
+          </span>
+          {localHumanPlayers.map((p) => {
+            const activeSeat = p.playerId === myPlayerId;
+            return (
+              <button
+                key={p.playerId}
+                type="button"
+                onClick={() => {
+                  if (p.playerId !== myPlayerId) {
+                    setHandoffRevealedFor(null);
+                    onSelectPassPlayPlayer(p.playerId);
+                  }
+                }}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border transition shrink-0 cursor-pointer ${
+                  activeSeat
+                    ? 'text-slate-950 border-white shadow'
+                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                }`}
+                style={activeSeat ? { backgroundColor: p.color } : undefined}
+              >
+                <span>{p.emoji}</span>
+                <span>{p.nickname}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Active Game Board (with Pass & Play Privacy Curtain & Final-Move Preview!) */}
       <main className={`flex-1 flex flex-col pt-3 ${isMatchOver ? 'pb-28' : ''}`}>
-        {needsHandoff && turnOwner ? (
-          <div key={`handoff_${turnOwner.playerId}`} className="flex-1 flex flex-col items-center justify-center px-6 text-center gap-4 animate-pop-in">
+        {needsHandoff && activeHandoffPlayer ? (
+          <div key={`handoff_${activeHandoffPlayer.playerId}`} className="flex-1 flex flex-col items-center justify-center px-6 text-center gap-4 animate-pop-in">
             <div
               className="h-20 w-20 rounded-3xl flex items-center justify-center text-4xl border-2"
               style={{
-                backgroundColor: `${turnOwner.color}22`,
-                borderColor: `${turnOwner.color}aa`,
-                boxShadow: `0 0 32px ${turnOwner.color}33`,
+                backgroundColor: `${activeHandoffPlayer.color}22`,
+                borderColor: `${activeHandoffPlayer.color}aa`,
+                boxShadow: `0 0 32px ${activeHandoffPlayer.color}33`,
               }}
             >
-              {turnOwner.emoji}
+              {activeHandoffPlayer.emoji}
             </div>
             <div className="space-y-1">
               <div className="text-[11px] uppercase tracking-widest text-slate-400 font-bold">
                 Pass Phone Privately
               </div>
               <h3 className="text-2xl font-black text-white">
-                {turnOwner.nickname}&apos;s Turn
+                {activeHandoffPlayer.nickname}&apos;s Turn
               </h3>
               <p className="text-xs text-slate-400 max-w-xs">
                 Make sure others look away before revealing your cards or board.
@@ -316,7 +369,7 @@ export const GameShell: React.FC<GameShellProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setHandoffRevealedFor(turnOwner.playerId)}
+              onClick={() => setHandoffRevealedFor(activeHandoffPlayer.playerId)}
               className="rounded-2xl bg-cyan-400 hover:bg-cyan-300 px-8 py-3.5 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.3)] transition active:scale-[0.98] cursor-pointer"
             >
               Tap to Reveal
@@ -410,7 +463,14 @@ export const GameShell: React.FC<GameShellProps> = ({
         </div>
       )}
 
-      <GameLogDrawer open={logOpen} entries={logEntries} onClose={() => setLogOpen(false)} />
+      <GameLogDrawer
+        open={logOpen}
+        entries={logEntries}
+        roomCode={room.roomCode}
+        serverIp={serverIp}
+        gameId={active?.gameId}
+        onClose={() => setLogOpen(false)}
+      />
       <ChatDrawer
         open={chatOpen}
         messages={room.chat}

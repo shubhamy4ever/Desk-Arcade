@@ -97,6 +97,18 @@ export const dumbCharadesPlugin: GamePlugin<CharadesState, ReturnType<typeof pro
   reduce: (s, a, id) => reduceCharades(s, a, id),
   projectForPlayer: projectCharades,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    if (s.winnerId) return null;
+    const actor = s.players[s.actorIndex];
+    if (actor.id === botId) {
+      if (s.config.mode === 'emoji' && s.emojiClues.length === 0) {
+        return { type: 'SEND_EMOJI', emojis: '🎬🔥✨' };
+      }
+      return { type: 'CORRECT' };
+    }
+    return { type: 'GUESS', text: s.guesses.length >= 1 ? s.secretTitle : 'Sholay' };
+  },
+  getAutoMove: (s) => (s.winnerId ? null : { type: 'SKIP' }),
   renderBoard: CharadesBoard,
   renderSettings: CharadesSettings,
 };

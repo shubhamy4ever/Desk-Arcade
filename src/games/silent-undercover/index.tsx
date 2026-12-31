@@ -95,6 +95,36 @@ export const silentUndercoverPlugin: GamePlugin<UndercoverState, ReturnType<type
   reduce: (s, a, id) => reduceUndercover(s, a, id),
   projectForPlayer: projectUndercover,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    const me = s.players.find((p) => p.id === botId);
+    if (!me || me.eliminated || s.phase === 'finished') return null;
+    if (s.phase === 'clue') {
+      const done = s.clues[botId]?.length ?? 0;
+      if (done >= s.clueRound) return null;
+      const cluePool = me.role === 'mr-white'
+        ? ['daily', 'common', 'useful', 'classic']
+        : me.role === 'undercover'
+          ? ['similar', 'popular', 'modern', 'famous']
+          : ['familiar', 'everyday', 'classic', 'simple'];
+      return { type: 'SUBMIT_CLUE', word: cluePool[(done + botId.length) % cluePool.length] };
+    }
+    if (s.phase === 'vote' && !s.votes[botId]) {
+      const targets = s.players.filter((p) => !p.eliminated && p.id !== botId);
+      if (targets.length === 0) return null;
+      return { type: 'VOTE', targetPlayerId: targets[(s.clueRound + botId.length) % targets.length].id };
+    }
+    return null;
+  },
+  getAutoMove: (s, pid) => {
+    const me = s.players.find((p) => p.id === pid);
+    if (!me || me.eliminated) return null;
+    if (s.phase === 'clue') return { type: 'SUBMIT_CLUE', word: 'pass' };
+    if (s.phase === 'vote') {
+      const t = s.players.find((p) => !p.eliminated && p.id !== pid);
+      return t ? { type: 'VOTE', targetPlayerId: t.id } : null;
+    }
+    return null;
+  },
   renderBoard: UcBoard,
   renderSettings: UcSettings,
 };

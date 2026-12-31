@@ -140,5 +140,33 @@ export const npatPlugin: GamePlugin<
   reduce: (s, a, id) => reduceNpat(s, a, id),
   projectForPlayer: projectNpat,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    if (s.phase === 'typing' && !s.submissions[botId]) {
+      const answers: Record<string, string> = {};
+      const bank: Record<string, string[]> = {
+        Name: ['Aarav', 'Bela', 'Chirag', 'Diya', 'Esha', 'Farhan', 'Gauri', 'Harsh', 'Ira', 'Jay', 'Kiran', 'Lina', 'Maya', 'Nikhil', 'Om', 'Priya', 'Riya', 'Sam', 'Tara', 'Waqar'],
+        Place: ['Agra', 'Boston', 'Cairo', 'Delhi', 'Egypt', 'France', 'Goa', 'Hanoi', 'India', 'Jaipur', 'Kochi', 'London', 'Mumbai', 'Nepal', 'Oslo', 'Paris', 'Rome', 'Sydney', 'Tokyo', 'Warsaw'],
+        Animal: ['Ant', 'Bear', 'Cat', 'Deer', 'Eagle', 'Fox', 'Goat', 'Horse', 'Iguana', 'Jaguar', 'Koala', 'Lion', 'Monkey', 'Newt', 'Owl', 'Panda', 'Rabbit', 'Snake', 'Tiger', 'Wolf'],
+        Thing: ['Apple', 'Book', 'Cup', 'Desk', 'Eraser', 'Fan', 'Glass', 'Hat', 'Iron', 'Jar', 'Key', 'Lamp', 'Mirror', 'Needle', 'Oar', 'Pen', 'Ring', 'Spoon', 'Table', 'Watch'],
+      };
+      for (const cat of s.categories) {
+        const list = bank[cat] || bank.Thing;
+        const match = list.find((w) => w.toUpperCase().startsWith(s.letter.toUpperCase()));
+        answers[cat] = match || `${s.letter}item`;
+      }
+      return { type: 'SUBMIT', answers };
+    }
+    if (s.phase === 'review') {
+      return { type: 'FINISH_REVIEW' };
+    }
+    return null;
+  },
+  getAutoMove: (s, pid) => {
+    if (s.phase === 'typing' && !s.submissions[pid]) {
+      return { type: 'SUBMIT', answers: {} };
+    }
+    if (s.phase === 'review') return { type: 'FINISH_REVIEW' };
+    return null;
+  },
   renderBoard: NpatBoard,
 };

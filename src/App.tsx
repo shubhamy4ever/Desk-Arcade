@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { playTestSound } from './audio/sfxEngine';
 import { BossKeyOverlay } from './components/BossKeyOverlay';
 import { GameShell } from './components/GameShell';
 import { HomeScreen } from './components/HomeScreen';
@@ -81,11 +82,25 @@ export const App: React.FC = () => {
           myPlayerId={arcade.myPlayerId}
           isHost={arcade.isHost}
           isPassAndPlay={arcade.isPassAndPlay}
+          onSelectPassPlayPlayer={arcade.selectPassAndPlayPlayer}
           isMatchOver={arcade.roomView.phase === 'victory'}
           soundEnabled={arcade.prefs.soundEnabled}
-          onToggleSound={() =>
-            arcade.updatePrefs({ soundEnabled: !arcade.prefs.soundEnabled })
+          soundVolume={arcade.prefs.soundVolume ?? 0.7}
+          serverIp={
+            arcade.serverInfo
+              ? `${arcade.serverInfo.primaryIp}:${arcade.serverInfo.httpPort}`
+              : arcade.isPassAndPlay
+                ? 'Pass & Play (local)'
+                : arcade.isSolo
+                  ? 'Solo (local)'
+                  : undefined
           }
+          onToggleSound={() => {
+            const next = !arcade.prefs.soundEnabled;
+            arcade.updatePrefs({ soundEnabled: next });
+            if (next) playTestSound();
+          }}
+          onChangeSoundVolume={(soundVolume) => arcade.updatePrefs({ soundVolume })}
           reactions={arcade.reactions}
           onDispatchAction={arcade.dispatchGameAction}
           onSendReaction={arcade.sendReaction}

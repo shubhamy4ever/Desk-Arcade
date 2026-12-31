@@ -75,6 +75,19 @@ export const justOnePlugin: GamePlugin<JustOneState, ReturnType<typeof projectJu
   reduce: (s, a, id) => reduceJustOne(s, a, id),
   projectForPlayer: projectJustOne,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    if (s.phase === 'finished') return null;
+    const guesser = s.players[s.guesserIndex];
+    if (s.phase === 'clues') {
+      if (botId === guesser.id || s.clues[botId]) return null;
+      const hints = ['classic', 'bright', 'familiar', 'everyday', 'popular'];
+      return { type: 'SUBMIT_CLUE', word: hints[(s.round + botId.length) % hints.length] };
+    }
+    if (s.phase === 'guess' && botId === guesser.id) {
+      return { type: 'GUESS', word: s.round % 2 === 0 ? s.secretWord : 'skip' };
+    }
+    return null;
+  },
   renderBoard: JustOneBoard,
 };
 

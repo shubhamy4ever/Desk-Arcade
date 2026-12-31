@@ -65,6 +65,16 @@ export const passwordPlugin: GamePlugin<PasswordState, ReturnType<typeof project
   reduce: (s, a, id) => reducePassword(s, a, id),
   projectForPlayer: projectPassword,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    if (s.phase === 'finished') return null;
+    const sender = s.players.find((p) => p.id === botId);
+    if (!sender || sender.team !== s.activeTeam) return null;
+    if (s.phase === 'clue') {
+      const safeClue = s.secretWord.toLowerCase() === 'hint' ? 'clue' : 'hint';
+      return { type: 'CLUE', word: safeClue };
+    }
+    return { type: 'GUESS', word: s.pointsAvailable <= 6 ? s.secretWord : 'guess' };
+  },
   renderBoard: PasswordBoard,
 };
 

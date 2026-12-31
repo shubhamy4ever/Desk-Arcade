@@ -33,6 +33,8 @@ import {
   type UserPreferences,
 } from './storage';
 import { playSound } from '../utils/sound';
+import { systemLog } from '../utils/systemLog';
+import { LocalPassAndPlayTransport } from './localPassAndPlayTransport';
 import { DeskArcadeTransport } from './transport';
 
 export type ConnectionRole = 'none' | 'host' | 'guest';
@@ -63,6 +65,9 @@ export function useDeskArcade() {
 
   const hostStateRef = useRef<HostRoomState | null>(null);
   const transportRef = useRef<DeskArcadeTransport | null>(null);
+  const localTransportRef = useRef<LocalPassAndPlayTransport | null>(null);
+  const manualPassPlayerIdRef = useRef<string | null>(null);
+  const [manualPassPlayerId, setManualPassPlayerId] = useState<string | null>(null);
   const profileRef = useRef<PlayerProfile>(profile);
   const roleRef = useRef<ConnectionRole>(role);
 
@@ -95,17 +100,44 @@ export function useDeskArcade() {
   }, [isPassAndPlay]);
 
   const broadcastProjectedStates = useCallback((state: HostRoomState) => {
-    // 1) Update Host's own projected view locally (or active human turn owner in Pass & Play)
+    // 1) Update Host's own projected view locally (or active human player in Pass & Play)
     let viewPlayerId = state.hostPlayerId;
-    if (isPassAndPlayRef.current && state.phase === 'playing' && state.activeGame?.turnOwnerId) {
-      const owner = state.players.find((p) => p.playerId === state.activeGame?.turnOwnerId);
-      if (owner && !owner.isBot) {
-        viewPlayerId = owner.playerId;
+    if (isPassAndPlayRef.current && state.phase === 'playing' && state.activeGame) {
+      if (state.activeGame.turnOwnerId) {
+        const owner = state.players.find((p) => p.playerId === state.activeGame?.turnOwnerId);
+        if (owner && !owner.isBot) {
+          viewPlayerId = owner.playerId;
+        }
+      } else if (manualPassPlayerIdRef.current) {
+        const manual = state.players.find(
+          (p) => p.playerId === manualPassPlayerIdRef.current && !p.isBot
+        );
+        if (manual) viewPlayerId = manual.playerId;
       }
     }
     const hostView = projectStateForPlayer(state, viewPlayerId, GAME_PLUGIN_MAP);
     setSyncedPlayerId(viewPlayerId);
     setRoomView(hostView);
+
+    // Keep local in-memory transport seats synced in Pass & Play mode
+    const localTransport = localTransportRef.current;
+    if (isPassAndPlayRef.current && localTransport) {
+      localTransport.setActivePlayerId(viewPlayerId);
+      for (const p of state.players) {
+        const cid = localTransport.registerSeat({
+          playerId: p.playerId,
+          nickname: p.nickname,
+          color: p.color,
+          emoji: p.emoji,
+          isBot: Boolean(p.isBot),
+        });
+        localTransport.sendFromHost(cid, {
+          type: 'SYNC_STATE',
+          room: projectStateForPlayer(state, p.playerId, GAME_PLUGIN_MAP),
+          youPlayerId: p.playerId,
+        });
+      }
+    }
 
     // 2) Send strictly per-player projected state to every connected guest
     const transport = transportRef.current;
@@ -148,21 +180,25 @@ export function useDeskArcade() {
         const nextTurn = result.state.activeGame.turnOwnerId;
         const logs = result.state.activeGame.log;
         if (!prevWinner && nextWinner) {
-          playSound('win');
+          const isMe = nextWinner === viewPlayerIdFallback(profileRef.current.playerId, result.state);
+          playSound(isMe ? 'winFanfare' : 'loseTone');
           triggerHaptic([40, 60, 40]);
         } else if (logs.length > prevLogLen) {
           const newest = logs[logs.length - 1];
           if (newest.tone === 'danger') {
-            playSound('boom');
+            playSound('explosion');
             triggerHaptic(70);
           } else if (newest.tone === 'warning') {
-            playSound('alert');
+            playSound('buzzer');
             triggerHaptic(35);
+          } else if (newest.tone === 'success') {
+            playSound('score');
+            triggerHaptic(22);
           } else if (nextTurn !== prevTurn && nextTurn === profileRef.current.playerId) {
-            playSound('turn');
+            playSound('countdown');
             triggerHaptic(18);
           } else {
-            playSound('pop');
+            playSound('tap');
           }
         }
       }
@@ -170,6 +206,12 @@ export function useDeskArcade() {
     },
     [broadcastProjectedStates, pushToast]
   );
+
+  function viewPlayerIdFallback(hostId: string, state: HostRoomState): string {
+    return isPassAndPlayRef.current && state.activeGame?.turnOwnerId
+      ? state.activeGame.turnOwnerId
+      : hostId;
+  }
 
   const handleGuestMessageOnHost = useCallback(
     (connectionId: string, msg: ClientMessage) => {
@@ -504,6 +546,32 @@ export function useDeskArcade() {
       ).state;
 
       hostStateRef.current = withP2;
+      manualPassPlayerIdRef.current = normalized.playerId;
+      setManualPassPlayerId(normalized.playerId);
+
+      // Pure in-memory transport — zero WebSocket dependency!
+      localTransportRef.current?.disconnect();
+      const localTransport = new LocalPassAndPlayTransport({
+        onMessageFromGuest: (connectionId, payload) => {
+          const pid = connectionId.replace(/^local_conn_/, '');
+          if (payload.type === 'GAME_ACTION') {
+            applyHostAction({ type: 'GAME_ACTION', playerId: pid, action: payload.action });
+          } else if (payload.type === 'CHAT') {
+            applyHostAction({ type: 'SEND_CHAT', playerId: pid, text: payload.text, isPing: payload.isPing });
+          }
+        },
+        onError: (message) => pushToast(message, 'error'),
+      });
+      localTransport.start(normalized.playerId);
+      localTransport.registerSeat({
+        playerId: normalized.playerId,
+        nickname: normalized.nickname,
+        color: normalized.color,
+        emoji: normalized.emoji,
+        isBot: false,
+      });
+      localTransportRef.current = localTransport;
+
       setServerInfo(null);
       setIsSolo(true);
       setIsPassAndPlay(true);
@@ -515,7 +583,7 @@ export function useDeskArcade() {
       setRoomView(projectStateForPlayer(withP2, normalized.playerId, GAME_PLUGIN_MAP));
       pushToast('Pass & Play ready — add friends on this phone!', 'success');
     },
-    [pushToast]
+    [applyHostAction, pushToast]
   );
 
   const leaveRoom = useCallback(async () => {
@@ -523,6 +591,10 @@ export function useDeskArcade() {
       transportRef.current?.sendToHost({ type: 'LEAVE' });
     }
     const stopNative = roleRef.current === 'host' && !isSolo;
+    localTransportRef.current?.disconnect();
+    localTransportRef.current = null;
+    manualPassPlayerIdRef.current = null;
+    setManualPassPlayerId(null);
     await transportRef.current?.disconnect(stopNative);
     hostStateRef.current = null;
     setRole('none');
@@ -598,22 +670,41 @@ export function useDeskArcade() {
     }
   }, [applyHostAction]);
 
+  const selectPassAndPlayPlayer = useCallback(
+    (playerId: string) => {
+      if (!isPassAndPlayRef.current || !hostStateRef.current) return;
+      const target = hostStateRef.current.players.find((p) => p.playerId === playerId && !p.isBot);
+      if (!target) return;
+      manualPassPlayerIdRef.current = playerId;
+      setManualPassPlayerId(playerId);
+      broadcastProjectedStates(hostStateRef.current);
+    },
+    [broadcastProjectedStates]
+  );
+
   const dispatchGameAction = useCallback(
     (action: unknown) => {
       if (roleRef.current === 'host') {
-        // In Pass & Play mode, dispatch as the active turn human player
-        const actorId =
-          isPassAndPlayRef.current && hostStateRef.current?.activeGame?.turnOwnerId
-            ? (() => {
-                const owner = hostStateRef.current?.players.find(
-                  (p) => p.playerId === hostStateRef.current?.activeGame?.turnOwnerId
-                );
-                return owner && !owner.isBot ? owner.playerId : profileRef.current.playerId;
-              })()
-            : profileRef.current.playerId;
+        if (isPassAndPlayRef.current && hostStateRef.current) {
+          let actorId = manualPassPlayerIdRef.current || profileRef.current.playerId;
+          const turnOwnerId = hostStateRef.current.activeGame?.turnOwnerId;
+          if (turnOwnerId) {
+            const owner = hostStateRef.current.players.find((p) => p.playerId === turnOwnerId);
+            if (owner && !owner.isBot) actorId = owner.playerId;
+          }
+          if (localTransportRef.current) {
+            localTransportRef.current.dispatchFromPlayer(actorId, {
+              type: 'GAME_ACTION',
+              action,
+            });
+            return;
+          }
+          applyHostAction({ type: 'GAME_ACTION', playerId: actorId, action });
+          return;
+        }
         applyHostAction({
           type: 'GAME_ACTION',
-          playerId: actorId,
+          playerId: profileRef.current.playerId,
           action,
         });
       } else if (roleRef.current === 'guest') {
@@ -722,35 +813,69 @@ export function useDeskArcade() {
     return () => clearInterval(id);
   }, [role, applyHostAction]);
 
-  // Host local AI bot runner (respects botDifficulty pacing + physics replay cooldown + simultaneous games)
+  // Host local AI bot scheduler + anti-softlock watchdog (>4s stall protection)
   const botDifficulty = roomView?.botDifficulty ?? 'normal';
   const lastBotMoveAtRef = useRef<number>(0);
+  const botStallRef = useRef<{ sig: string; since: number } | null>(null);
   useEffect(() => {
     if (role !== 'host') return;
-    const intervalMs = botDifficulty === 'smart' ? 550 : botDifficulty === 'chill' ? 1450 : 900;
+    const intervalMs = botDifficulty === 'smart' ? 480 : botDifficulty === 'chill' ? 1100 : 750;
     const id = setInterval(() => {
       const current = hostStateRef.current;
-      if (!current || current.phase !== 'playing' || !current.activeGame) return;
+      if (!current || current.phase !== 'playing' || !current.activeGame) {
+        botStallRef.current = null;
+        return;
+      }
       const gameId = current.activeGame.gameId;
       // Let physics replays (Pen Fight, Carrom, Pocket Tanks) finish gliding before next bot shot
       if (gameId === 'pen-fight' || gameId === 'carrom' || gameId === 'pocket-tanks') {
         if (Date.now() - lastBotMoveAtRef.current < 1900) return;
       }
       const plugin = GAME_PLUGIN_MAP.get(gameId);
-      const getMove = plugin?.getBotMove ?? plugin?.getAutoMove;
-      if (!plugin || !getMove) return;
+      if (!plugin) return;
+
+      const pickBotMove = (botId: string) => {
+        if (plugin.getBotAction) {
+          return plugin.getBotAction(current.activeGame!.state, botId, botDifficulty);
+        }
+        if (plugin.getBotMove) {
+          return plugin.getBotMove(current.activeGame!.state, botId);
+        }
+        return plugin.getAutoMove ? plugin.getAutoMove(current.activeGame!.state, botId) : null;
+      };
 
       const turnOwnerId = plugin.getCurrentTurnPlayerId
         ? plugin.getCurrentTurnPlayerId(current.activeGame.state)
         : null;
 
+      const sig = `${gameId}:${turnOwnerId ?? 'sim'}:${current.activeGame.log.length}`;
+      const now = Date.now();
+      if (!botStallRef.current || botStallRef.current.sig !== sig) {
+        botStallRef.current = { sig, since: now };
+      }
+      const stalledMs = now - botStallRef.current.since;
+
       if (turnOwnerId) {
         const player = current.players.find((p) => p.playerId === turnOwnerId);
         if (!player?.isBot) return;
-        const move = getMove(current.activeGame.state, player.playerId);
+        let move = pickBotMove(player.playerId);
+        if (!move && stalledMs > 4000 && plugin.getAutoMove) {
+          systemLog.warn('bot-watchdog', `${gameId}: bot ${player.nickname} stalled ${Math.round(stalledMs)}ms, using fallback`);
+          move = plugin.getAutoMove(current.activeGame.state, player.playerId);
+        }
         if (move) {
-          lastBotMoveAtRef.current = Date.now();
-          applyHostAction({ type: 'GAME_ACTION', playerId: player.playerId, action: move });
+          lastBotMoveAtRef.current = now;
+          const ok = applyHostAction({ type: 'GAME_ACTION', playerId: player.playerId, action: move });
+          if (ok) {
+            botStallRef.current = null;
+          } else if (stalledMs > 4000 && plugin.getAutoMove) {
+            const fallback = plugin.getAutoMove(current.activeGame.state, player.playerId);
+            if (fallback) {
+              systemLog.warn('bot-watchdog', `${gameId}: bot move rejected, dispatching auto fallback`);
+              applyHostAction({ type: 'GAME_ACTION', playerId: player.playerId, action: fallback });
+              botStallRef.current = null;
+            }
+          }
         }
         return;
       }
@@ -760,9 +885,19 @@ export function useDeskArcade() {
       for (const bot of bots) {
         const latest = hostStateRef.current;
         if (!latest || latest.phase !== 'playing' || !latest.activeGame) break;
-        const move = getMove(latest.activeGame.state, bot.playerId);
+        const move = plugin.getBotAction
+          ? plugin.getBotAction(latest.activeGame.state, bot.playerId, botDifficulty)
+          : plugin.getBotMove
+            ? plugin.getBotMove(latest.activeGame.state, bot.playerId)
+            : plugin.getAutoMove
+              ? plugin.getAutoMove(latest.activeGame.state, bot.playerId)
+              : null;
         if (move) {
-          applyHostAction({ type: 'GAME_ACTION', playerId: bot.playerId, action: move });
+          const ok = applyHostAction({ type: 'GAME_ACTION', playerId: bot.playerId, action: move });
+          if (ok) {
+            systemLog.bot(gameId, `${bot.nickname} acted`);
+            botStallRef.current = null;
+          }
         }
       }
     }, intervalMs);
@@ -954,6 +1089,8 @@ export function useDeskArcade() {
       role,
       isSolo,
       isPassAndPlay,
+      manualPassPlayerId,
+      selectPassAndPlayPlayer,
       favorites,
       recents,
       status,
@@ -1002,6 +1139,8 @@ export function useDeskArcade() {
       role,
       isSolo,
       isPassAndPlay,
+      manualPassPlayerId,
+      selectPassAndPlayPlayer,
       favorites,
       recents,
       status,

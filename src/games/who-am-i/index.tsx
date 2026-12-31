@@ -77,6 +77,22 @@ export const whoAmIPlugin: GamePlugin<WhoAmIState, ReturnType<typeof projectWhoA
   reduce: (s, a, id) => reduceWhoAmI(s, a, id),
   projectForPlayer: projectWhoAmI,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    if (s.winnerId) return null;
+    const guesser = s.players[s.guesserIndex];
+    if (botId === guesser.id) {
+      if (s.questions.length < 3) {
+        const qs = ['Am I real?', 'Am I famous?', 'Am I from movies?'];
+        return { type: 'ASK', text: qs[s.questions.length] };
+      }
+      return { type: 'SOLVED' };
+    }
+    const openIdx = s.questions.findIndex((q) => q.reply === null);
+    if (openIdx !== -1) {
+      return { type: 'REPLY', index: openIdx, reply: 'Yes' };
+    }
+    return null;
+  },
   renderBoard: WhoAmIBoard,
 };
 

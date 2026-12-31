@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { systemLog } from '../utils/systemLog';
 import { LanServer } from './lanServerPlugin';
 import type {
   ClientMessage,
@@ -205,6 +206,7 @@ export class DeskArcadeTransport {
       }, 6000);
 
       ws.onopen = () => {
+        systemLog.net('ws', `Connected (${this.role}) to ${url}`);
         if (expectingHostAck) {
           this.rawSend({ type: 'REGISTER_HOST' });
         } else {
@@ -234,6 +236,7 @@ export class DeskArcadeTransport {
       };
 
       ws.onerror = () => {
+        systemLog.error('ws', `Socket error at ${url}`);
         if (!settled) {
           finishReject(`Could not connect to server at ${url}`);
         } else {
@@ -243,6 +246,7 @@ export class DeskArcadeTransport {
 
       ws.onclose = () => {
         clearTimeout(connectTimeout);
+        systemLog.warn('ws', `Socket closed (${url})`);
         if (!settled) {
           finishReject(`Connection closed by server at ${url}`);
           return;

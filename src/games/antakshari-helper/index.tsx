@@ -102,6 +102,11 @@ export const antakshariHelperPlugin: GamePlugin<AntakshariState, AntakshariState
   reduce: (s, a, id) => reduceAntakshari(s, a, id),
   projectForPlayer: (s) => s,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s) => {
+    if (s.winnerId) return null;
+    if (s.usedSongs.length >= 6) return { type: 'END_GAME' };
+    return { type: 'LOG_SONG', title: `Classic Tune ${s.usedSongs.length + 1}` };
+  },
   renderBoard: AntBoard,
   renderSettings: AntSettings,
 };

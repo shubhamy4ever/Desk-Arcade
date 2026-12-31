@@ -117,6 +117,19 @@ export const tabooPlugin: GamePlugin<TabooState, ReturnType<typeof projectTaboo>
   reduce: (s, a, id) => reduceTaboo(s, a, id),
   projectForPlayer: projectTaboo,
   getWinnerId: (s) => s.winnerId,
+  getBotMove: (s, botId) => {
+    if (s.winnerId) return null;
+    const giver = s.players[s.giverIndex];
+    if (giver.id === botId) {
+      return s.clues.length === 0
+        ? { type: 'SEND_CLUE', text: 'think everyday object or concept' }
+        : { type: 'GOT_IT' };
+    }
+    const me = s.players.find((p) => p.id === botId);
+    if (me && me.team === giver.team) return { type: 'GOT_IT' };
+    return null;
+  },
+  getAutoMove: (s) => (s.winnerId ? null : { type: 'PASS' }),
   renderBoard: TabooBoard,
   renderSettings: TabooSettings,
 };

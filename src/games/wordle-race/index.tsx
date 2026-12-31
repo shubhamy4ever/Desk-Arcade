@@ -85,6 +85,23 @@ export const wordleRacePlugin: GamePlugin<WordleRaceState, ReturnType<typeof pro
   reduce: (s, a, id) => reduceWordle(s, a, id),
   projectForPlayer: projectWordle,
   getWinnerId: (s) => s.winnerId,
+  getBotAction: (s, botId, diff) => {
+    if (s.winnerId) return null;
+    const me = s.players.find((p) => p.id === botId);
+    if (!me || me.solved || me.failed) return null;
+    const fillers = ['crane', 'slate', 'audio', 'stone', 'brain', 'plant', 'light', 'spark'];
+    const tryNum = me.guesses.length;
+    const solveAt = diff === 'smart' ? 2 : diff === 'normal' ? 4 : 5;
+    if (tryNum >= solveAt) return { type: 'GUESS', word: s.secret };
+    return { type: 'GUESS', word: fillers[(tryNum + botId.length) % fillers.length] };
+  },
+  getBotMove: (s, botId) => {
+    if (s.winnerId) return null;
+    const me = s.players.find((p) => p.id === botId);
+    if (!me || me.solved || me.failed) return null;
+    const fillers = ['crane', 'slate', 'audio', 'stone', 'brain', 'plant'];
+    return { type: 'GUESS', word: me.guesses.length >= 4 ? s.secret : fillers[me.guesses.length % fillers.length] };
+  },
   renderBoard: WordleBoard,
 };
 
