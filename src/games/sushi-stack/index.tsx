@@ -167,9 +167,9 @@ const SushiBoard: React.FC<GameBoardProps<SushiStackState, SushiStackAction>> = 
   const localPassView = view.lanes.length <= 4 && !isHost ? false : false;
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-2.5 pb-3 w-full max-w-2xl mx-auto">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-2xl mx-auto overflow-hidden">
       {/* Compact Header Strip */}
-      <div className="w-full flex items-center justify-between gap-2 text-xs font-bold">
+      <div className="w-full shrink-0 flex items-center justify-between gap-2 text-xs font-bold">
         <span className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-amber-200 font-mono">
           {view.config.mode === 'timer-45' ? `⏱ ${timeLeftSec}s` : `🎯 ${tallest}/${view.targetHeight}`}
         </span>
@@ -179,11 +179,15 @@ const SushiBoard: React.FC<GameBoardProps<SushiStackState, SushiStackAction>> = 
       </div>
 
       {/* HiDPI Multi-Lane Sushi Canvas */}
-      <ArcadeCanvas
-        logicalWidth={420}
-        logicalHeight={290}
-        className="w-full rounded-3xl border border-amber-500/35 bg-[#120E0B]"
-        style={{ aspectRatio: '420 / 290' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={420}
+          logicalHeight={290}
+          className="rounded-3xl border border-amber-500/35 bg-[#120E0B]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 420 / 290))',
+            height: 'min(100cqh, calc(100cqw * 290 / 420))',
+          }}
         onClick={handleDrop}
         onFrame={({ ctx, width, height, dt, elapsed }) => {
           const n = view.lanes.length;
@@ -302,6 +306,7 @@ const SushiBoard: React.FC<GameBoardProps<SushiStackState, SushiStackAction>> = 
           ctx.restore();
         }}
       />
+      </div>
 
       {localPassView ? (
         <SplitCornerTouchPad
@@ -313,14 +318,14 @@ const SushiBoard: React.FC<GameBoardProps<SushiStackState, SushiStackAction>> = 
           }))}
           buttonLabel="DROP"
           onPress={() => handleDrop()}
-          className="w-full"
+          className="w-full shrink-0"
         />
       ) : (
         <button
           type="button"
           disabled={Boolean(view.winnerId) || view.lanes.find((l) => l.id === myPlayerId)?.eliminated}
           onClick={handleDrop}
-          className="w-full rounded-2xl bg-rose-500 hover:bg-rose-400 active:scale-[0.98] disabled:bg-slate-800 disabled:text-slate-500 py-4 text-base font-black text-white shadow-[0_0_24px_rgba(244,63,94,0.3)] transition cursor-pointer"
+          className="w-full shrink-0 rounded-2xl bg-rose-500 hover:bg-rose-400 active:scale-[0.98] disabled:bg-slate-800 disabled:text-slate-500 py-4 text-base font-black text-white shadow-[0_0_24px_rgba(244,63,94,0.3)] transition cursor-pointer"
         >
           🍣 DROP SUSHI <kbd className="hidden sm:inline ml-2 rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
         </button>

@@ -118,6 +118,32 @@ describe('Fan-Favourite Upgrades', () => {
     // Tick simulation safely
     s = reduceShadowLive(s, { type: 'TICK_SIM', dtMs: 50 }, 'p1').state;
     expect(s.elapsedMs).toBe(50);
+    expect(s.keys).toHaveLength(3);
+    expect(s.escapeOpen).toBe(false);
+
+    // Test Golden Key collection unlocks Escape Gate
+    s = {
+      ...s,
+      players: s.players.map((p) => (p.id === 'p2' ? { ...p, x: s.keys[0].x, y: s.keys[0].y, cloakMs: 0 } : p)),
+      keys: s.keys.map((k, idx) => (idx > 0 ? { ...k, collected: true } : k)),
+    };
+    s = reduceShadowLive(s, { type: 'TICK_SIM', dtMs: 50 }, 'p1').state;
+    expect(s.keys[0].collected).toBe(true);
+    expect(s.escapeOpen).toBe(true);
+
+    // Test teammate rescue clears caught flag
+    s = {
+      ...s,
+      elapsedMs: 5000,
+      players: s.players.map((p) => {
+        if (p.id === 'p2') return { ...p, caught: true, caughtAtMs: 1000, x: 100, y: 100 };
+        if (p.id === 'p3') return { ...p, caught: false, x: 108, y: 100 };
+        return p;
+      }),
+    };
+    s = reduceShadowLive(s, { type: 'TICK_SIM', dtMs: 50 }, 'p1').state;
+    expect(s.players[1].caught).toBe(false);
+    expect(s.players[2].rescues).toBe(1);
   });
 
   it('Custom lobby configs apply cleanly across fan-favourite games', () => {

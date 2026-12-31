@@ -20,6 +20,10 @@ export const ARENA_W = 600;
 export const ARENA_H = 440;
 export const PLAYER_R = 14;
 export const CATCH_DIST = 30;
+export const RESCUE_DIST = 30;
+export const KEY_DIST = 26;
+export const PICKUP_DIST = 24;
+export const ESCAPE_DIST = 28;
 
 export interface Rect {
   x: number;
@@ -27,6 +31,36 @@ export interface Rect {
   w: number;
   h: number;
   kind: 'wall' | 'cover';
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface EscapeKeyItem {
+  id: string;
+  x: number;
+  y: number;
+  collected: boolean;
+}
+
+export type PowerUpKind = 'speed' | 'refresh' | 'sensor';
+
+export interface PowerUpItem {
+  id: string;
+  kind: PowerUpKind;
+  x: number;
+  y: number;
+  ttlMs: number;
+}
+
+export interface SoundRipple {
+  id: string;
+  x: number;
+  y: number;
+  ttlMs: number;
+  maxTtlMs: number;
 }
 
 export interface ShadowLivePlayer {
@@ -42,10 +76,14 @@ export interface ShadowLivePlayer {
   vy: number;
   caught: boolean;
   caughtAtMs: number;
+  escaped: boolean;
   score: number;
-  // Ability timers (ms remaining)
+  keysGrabbed: number;
+  rescues: number;
+  // Ability & buff timers (ms remaining)
   dashMs: number;
   dashCdMs: number;
+  speedMs: number;
   cloakMs: number;
   cloakCdMs: number;
   smokeCdMs: number;
@@ -53,6 +91,7 @@ export interface ShadowLivePlayer {
   radarCdMs: number;
   surgeMs: number;
   surgeCdMs: number;
+  lastRippleMs: number;
 }
 
 export interface SmokeCloud {
@@ -87,6 +126,12 @@ export interface ShadowLiveState {
   players: ShadowLivePlayer[];
   smokes: SmokeCloud[];
   decoys: DecoyActor[];
+  keys: EscapeKeyItem[];
+  escapeGate: Point;
+  escapeOpen: boolean;
+  pickups: PowerUpItem[];
+  nextPickupInMs: number;
+  ripples: SoundRipple[];
   radarPing: RadarPing | null;
   timeLeftMs: number;
   elapsedMs: number;
@@ -105,10 +150,14 @@ export interface ShadowLivePublicPlayer {
   y: number | null;
   angle: number;
   caught: boolean;
+  escaped: boolean;
   inCover: boolean;
   cloaked: boolean;
   dashing: boolean;
+  speedBoost: boolean;
   score: number;
+  keysGrabbed: number;
+  rescues: number;
   dashCdMs: number;
   cloakCdMs: number;
   smokeCdMs: number;
@@ -124,6 +173,11 @@ export interface ShadowLivePublicView {
   players: ShadowLivePublicPlayer[];
   smokes: SmokeCloud[];
   decoys: Array<{ id: string; x: number; y: number; color: string; emoji: string }>;
+  keys: EscapeKeyItem[];
+  escapeGate: Point;
+  escapeOpen: boolean;
+  pickups: PowerUpItem[];
+  ripples: SoundRipple[];
   radarPing: RadarPing | null;
   myRole: 'seeker' | 'hider';
   timeLeftMs: number;
@@ -196,6 +250,54 @@ const MAPS: Record<ShadowLiveMapId, Rect[]> = {
   ],
 };
 
+const MAP_KEY_SPOTS: Record<ShadowLiveMapId, Point[]> = {
+  hostel: [
+    { x: 205, y: 220 },
+    { x: 395, y: 220 },
+    { x: 300, y: 132 },
+  ],
+  office: [
+    { x: 76, y: 220 },
+    { x: 524, y: 220 },
+    { x: 300, y: 128 },
+  ],
+  courtyard: [
+    { x: 192, y: 220 },
+    { x: 408, y: 220 },
+    { x: 300, y: 132 },
+  ],
+};
+
+const MAP_PICKUP_SPOTS: Record<ShadowLiveMapId, Point[]> = {
+  hostel: [
+    { x: 58, y: 220 },
+    { x: 542, y: 220 },
+    { x: 300, y: 308 },
+    { x: 205, y: 42 },
+    { x: 395, y: 42 },
+  ],
+  office: [
+    { x: 215, y: 220 },
+    { x: 385, y: 220 },
+    { x: 300, y: 308 },
+    { x: 64, y: 64 },
+    { x: 536, y: 64 },
+  ],
+  courtyard: [
+    { x: 185, y: 140 },
+    { x: 415, y: 140 },
+    { x: 185, y: 300 },
+    { x: 415, y: 300 },
+    { x: 300, y: 306 },
+  ],
+};
+
+const MAP_GATE: Record<ShadowLiveMapId, Point> = {
+  hostel: { x: 300, y: 38 },
+  office: { x: 300, y: 38 },
+  courtyard: { x: 300, y: 38 },
+};
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -264,19 +366,19 @@ function canSeekerSpot(
   target: ShadowLivePlayer,
   state: ShadowLiveState
 ): boolean {
-  if (target.caught) return true;
+  if (target.caught || target.escaped) return true;
   if (target.cloakMs > 0) return false;
   const dist = Math.hypot(target.x - seeker.x, target.y - seeker.y);
   // Stepping right next to a hiding hider reveals them!
-  if (dist < 40) return true;
+  if (dist < 42) return true;
   if (isInSmoke(target.x, target.y, state.smokes)) return false;
   if (isInCover(target.x, target.y, state.obstacles) && dist > 68) return false;
 
-  const baseRange = state.config.visionMode === 'wide' ? 225 : 170;
+  const baseRange = state.config.visionMode === 'wide' ? 228 : 175;
   const range = seeker.surgeMs > 0 ? baseRange + 75 : baseRange;
   if (dist > range) return false;
 
-  const baseHalf = state.config.visionMode === 'wide' ? 0.68 : 0.46;
+  const baseHalf = state.config.visionMode === 'wide' ? 0.68 : 0.48;
   const halfAngle = seeker.surgeMs > 0 ? baseHalf + 0.32 : baseHalf;
   const toTarget = Math.atan2(target.y - seeker.y, target.x - seeker.x);
   let diff = toTarget - seeker.angle;
@@ -306,7 +408,7 @@ export function createInitialShadowLiveState(
     { x: ARENA_W - 52, y: 52 },
     { x: 52, y: ARENA_H - 52 },
     { x: ARENA_W - 52, y: ARENA_H - 52 },
-    { x: ARENA_W / 2, y: 38 },
+    { x: 185, y: 40 },
   ];
 
   const players: ShadowLivePlayer[] = list.map((rp, i) => {
@@ -327,9 +429,13 @@ export function createInitialShadowLiveState(
       vy: 0,
       caught: false,
       caughtAtMs: 0,
+      escaped: false,
       score: 0,
+      keysGrabbed: 0,
+      rescues: 0,
       dashMs: 0,
       dashCdMs: 0,
+      speedMs: 0,
       cloakMs: 0,
       cloakCdMs: 0,
       smokeCdMs: 0,
@@ -337,8 +443,16 @@ export function createInitialShadowLiveState(
       radarCdMs: 0,
       surgeMs: 0,
       surgeCdMs: 0,
+      lastRippleMs: 0,
     };
   });
+
+  const keys: EscapeKeyItem[] = MAP_KEY_SPOTS[safe.mapId].map((pt, idx) => ({
+    id: `key_${idx}`,
+    x: pt.x,
+    y: pt.y,
+    collected: false,
+  }));
 
   return {
     config: safe,
@@ -346,11 +460,17 @@ export function createInitialShadowLiveState(
     players,
     smokes: [],
     decoys: [],
+    keys,
+    escapeGate: { ...MAP_GATE[safe.mapId] },
+    escapeOpen: false,
+    pickups: [],
+    nextPickupInMs: 6500,
+    ripples: [],
     radarPing: null,
     timeLeftMs: safe.durationSec * 1000,
     elapsedMs: 0,
     winnerId: null,
-    lastBanner: 'Hiders scatter! Seeker hunts with flashlight & radar!',
+    lastBanner: 'Hiders: grab 3 Golden Keys to unlock the Escape Gate or survive!',
     seq: 0,
   };
 }
@@ -362,10 +482,15 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
   const elapsedMs = state.elapsedMs + dt;
   const timeLeftMs = Math.max(0, state.timeLeftMs - dt);
   const seq = state.seq + 1;
+  let lastBanner = state.lastBanner;
+  let ripples = state.ripples
+    .map((r) => ({ ...r, ttlMs: r.ttlMs - dt }))
+    .filter((r) => r.ttlMs > 0);
 
   const players = state.players.map((p) => {
     const dashMs = Math.max(0, p.dashMs - dt);
     const dashCdMs = Math.max(0, p.dashCdMs - dt);
+    const speedMs = Math.max(0, p.speedMs - dt);
     const cloakMs = Math.max(0, p.cloakMs - dt);
     const cloakCdMs = Math.max(0, p.cloakCdMs - dt);
     const smokeCdMs = Math.max(0, p.smokeCdMs - dt);
@@ -374,13 +499,54 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     const surgeMs = Math.max(0, p.surgeMs - dt);
     const surgeCdMs = Math.max(0, p.surgeCdMs - dt);
 
-    if (p.caught) {
-      return { ...p, vx: 0, vy: 0, dashMs, dashCdMs, cloakMs, cloakCdMs, smokeCdMs, decoyCdMs, radarCdMs, surgeMs, surgeCdMs };
+    if (p.caught || p.escaped) {
+      return {
+        ...p,
+        vx: 0,
+        vy: 0,
+        dashMs,
+        dashCdMs,
+        speedMs,
+        cloakMs,
+        cloakCdMs,
+        smokeCdMs,
+        decoyCdMs,
+        radarCdMs,
+        surgeMs,
+        surgeCdMs,
+      };
     }
-    const baseSpeed = p.role === 'seeker' ? 148 : 138;
-    const speed = dashMs > 0 ? baseSpeed * 1.9 : baseSpeed;
-    const pos = moveWithSlide(p.x, p.y, p.vx * speed * dtSec, p.vy * speed * dtSec, PLAYER_R, state.obstacles);
-    const moving = Math.hypot(p.vx, p.vy) > 0.1;
+
+    const baseSpeed = p.role === 'seeker' ? 150 : 140;
+    const speedMult = (dashMs > 0 ? 1.9 : 1) * (speedMs > 0 ? 1.4 : 1);
+    const speed = baseSpeed * speedMult;
+    const pos = moveWithSlide(
+      p.x,
+      p.y,
+      p.vx * speed * dtSec,
+      p.vy * speed * dtSec,
+      PLAYER_R,
+      state.obstacles
+    );
+    const moveMag = Math.hypot(p.vx, p.vy);
+    const moving = moveMag > 0.1;
+
+    // Emit faint acoustic footstep ripples when un-cloaked Hiders sprint loudly outside cover!
+    let lastRippleMs = p.lastRippleMs;
+    if (
+      p.role === 'hider' &&
+      cloakMs <= 0 &&
+      !isInCover(pos.x, pos.y, state.obstacles) &&
+      (dashMs > 0 || speedMs > 0 || moveMag > 0.72) &&
+      elapsedMs - lastRippleMs >= (dashMs > 0 ? 220 : 420)
+    ) {
+      lastRippleMs = elapsedMs;
+      ripples = [
+        ...ripples.slice(-9),
+        { id: `rp_${seq}_${p.id}`, x: pos.x, y: pos.y, ttlMs: 850, maxTtlMs: 850 },
+      ];
+    }
+
     return {
       ...p,
       x: pos.x,
@@ -390,6 +556,7 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
       vy: p.vy * 0.88,
       dashMs,
       dashCdMs,
+      speedMs,
       cloakMs,
       cloakCdMs,
       smokeCdMs,
@@ -397,6 +564,7 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
       radarCdMs,
       surgeMs,
       surgeCdMs,
+      lastRippleMs,
       score: p.role === 'hider' ? p.score + dtSec : p.score,
     };
   });
@@ -426,17 +594,122 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     })
     .filter((d) => d.ttlMs > 0);
 
-  const radarPing =
+  let radarPing =
     state.radarPing && state.radarPing.ttlMs - dt > 0
       ? { ...state.radarPing, ttlMs: state.radarPing.ttlMs - dt }
       : null;
 
+  // Spawn power-ups periodically (max 2 active)
+  let nextPickupInMs = state.nextPickupInMs - dt;
+  let pickups = state.pickups
+    .map((pk) => ({ ...pk, ttlMs: pk.ttlMs - dt }))
+    .filter((pk) => pk.ttlMs > 0);
+  if (nextPickupInMs <= 0 && pickups.length < 2) {
+    nextPickupInMs = 11000;
+    const spots = MAP_PICKUP_SPOTS[state.config.mapId];
+    const open = spots.filter(
+      (s) => !pickups.some((pk) => Math.hypot(pk.x - s.x, pk.y - s.y) < 30)
+    );
+    if (open.length > 0) {
+      const pt = open[seq % open.length];
+      const kinds: PowerUpKind[] = ['speed', 'refresh', 'sensor'];
+      pickups = [
+        ...pickups,
+        { id: `pk_${seq}`, kind: kinds[(seq + pickups.length) % kinds.length], x: pt.x, y: pt.y, ttlMs: 14000 },
+      ];
+    }
+  }
+
+  // Collect Power-Ups
+  pickups = pickups.filter((pk) => {
+    for (const p of players) {
+      if (p.caught || p.escaped) continue;
+      if (Math.hypot(p.x - pk.x, p.y - pk.y) <= PICKUP_DIST) {
+        if (pk.kind === 'speed') {
+          p.speedMs = Math.max(p.speedMs, 4800);
+          lastBanner = `⚡ ${p.nickname} grabbed Speed Boost!`;
+        } else if (pk.kind === 'refresh') {
+          p.dashCdMs = 0;
+          p.cloakCdMs = 0;
+          p.smokeCdMs = 0;
+          p.decoyCdMs = 0;
+          p.radarCdMs = 0;
+          p.surgeCdMs = 0;
+          lastBanner = `🔄 ${p.nickname} refreshed all abilities!`;
+        } else {
+          if (p.role === 'seeker') {
+            const target = players
+              .filter((h) => h.role === 'hider' && !h.caught && !h.escaped && h.cloakMs <= 0)
+              .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+            if (target) {
+              radarPing = { x: target.x, y: target.y, ttlMs: 2800 };
+              lastBanner = `📡 ${p.nickname} snagged a Sensor Ping!`;
+            }
+          } else {
+            p.cloakMs = Math.max(p.cloakMs, 2000);
+            p.score += 15;
+            lastBanner = `✨ ${p.nickname} gained Mini-Cloak (+15)!`;
+          }
+        }
+        return false;
+      }
+    }
+    return true;
+  });
+
+  // Collect Golden Escape Keys (Hiders only!)
+  let escapeOpen = state.escapeOpen;
+  const keys = state.keys.map((k) => {
+    if (k.collected) return k;
+    for (const p of players) {
+      if (p.role !== 'hider' || p.caught || p.escaped) continue;
+      if (Math.hypot(p.x - k.x, p.y - k.y) <= KEY_DIST) {
+        p.score += 25;
+        p.keysGrabbed += 1;
+        lastBanner = `🔑 ${p.nickname} grabbed a Golden Key!`;
+        return { ...k, collected: true };
+      }
+    }
+    return k;
+  });
+  if (!escapeOpen && keys.every((k) => k.collected)) {
+    escapeOpen = true;
+    lastBanner = '🚪 ALL KEYS FOUND! Escape Gate at the TOP is OPEN!';
+  }
+
+  // Rescue trapped teammates!
+  for (const h of players) {
+    if (h.role !== 'hider' || h.caught || h.escaped) continue;
+    for (const ally of players) {
+      if (ally.role !== 'hider' || !ally.caught || ally.id === h.id) continue;
+      if (elapsedMs - ally.caughtAtMs < 1200) continue;
+      if (Math.hypot(h.x - ally.x, h.y - ally.y) <= RESCUE_DIST) {
+        ally.caught = false;
+        ally.cloakMs = Math.max(ally.cloakMs, 1400);
+        h.score += 20;
+        h.rescues += 1;
+        lastBanner = `🤝 ${h.nickname} rescued ${ally.nickname}!`;
+      }
+    }
+  }
+
+  // Check Escape Gate (when open)
+  if (escapeOpen) {
+    for (const h of players) {
+      if (h.role !== 'hider' || h.caught || h.escaped) continue;
+      if (Math.hypot(h.x - state.escapeGate.x, h.y - state.escapeGate.y) <= ESCAPE_DIST) {
+        h.escaped = true;
+        h.score += 50;
+        lastBanner = `🚪 ${h.nickname} ESCAPED! (+50)`;
+      }
+    }
+  }
+
   // Catch check (Seeker tags any un-cloaked Hider within CATCH_DIST)
-  let lastBanner = state.lastBanner;
   const seeker = players.find((p) => p.role === 'seeker');
   if (seeker && elapsedMs > 1800) {
     for (const h of players) {
-      if (h.role !== 'hider' || h.caught || h.cloakMs > 0) continue;
+      if (h.role !== 'hider' || h.caught || h.escaped || h.cloakMs > 0) continue;
       if (Math.hypot(h.x - seeker.x, h.y - seeker.y) <= CATCH_DIST) {
         h.caught = true;
         h.caughtAtMs = elapsedMs;
@@ -447,16 +720,23 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
   }
 
   // Win check
-  const hidersLeft = players.filter((p) => p.role === 'hider' && !p.caught);
+  const activeHiders = players.filter((p) => p.role === 'hider' && !p.caught && !p.escaped);
+  const escapedHiders = players.filter((p) => p.role === 'hider' && p.escaped);
   let winnerId: string | null = null;
-  if (hidersLeft.length === 0 && seeker) {
-    winnerId = seeker.id;
-    lastBanner = `🏆 ${seeker.nickname} caught everyone!`;
+  if (activeHiders.length === 0) {
+    if (escapedHiders.length > 0) {
+      const top = [...escapedHiders].sort((a, b) => b.score - a.score)[0];
+      winnerId = top.id;
+      lastBanner = `🚪 ${top.nickname} & Hiders escaped!`;
+    } else if (seeker) {
+      winnerId = seeker.id;
+      lastBanner = `🏆 ${seeker.nickname} caught everyone!`;
+    }
   } else if (timeLeftMs <= 0) {
-    const bestHider = [...hidersLeft].sort((a, b) => b.score - a.score)[0];
-    winnerId = bestHider?.id ?? seeker?.id ?? null;
-    lastBanner = bestHider
-      ? `🎉 Time up! ${bestHider.nickname} & Hiders survived!`
+    const survivors = [...escapedHiders, ...activeHiders].sort((a, b) => b.score - a.score);
+    winnerId = survivors[0]?.id ?? seeker?.id ?? null;
+    lastBanner = survivors[0]
+      ? `🎉 Time up! ${survivors[0].nickname} & Hiders survived!`
       : 'Match complete!';
   }
 
@@ -465,6 +745,11 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     players,
     smokes,
     decoys,
+    keys,
+    escapeOpen,
+    pickups,
+    nextPickupInMs,
+    ripples,
     radarPing,
     timeLeftMs,
     elapsedMs,
@@ -487,7 +772,7 @@ export function reduceShadowLive(
   const idx = state.players.findIndex((p) => p.id === senderPlayerId);
   if (idx === -1) return { state, error: 'Unknown player.' };
   const actor = state.players[idx];
-  if (actor.caught) return { state };
+  if (actor.caught || actor.escaped) return { state };
 
   if (action.type === 'MOVE') {
     const mag = Math.hypot(action.dx, action.dy);
@@ -511,28 +796,28 @@ export function reduceShadowLive(
   let lastBanner = state.lastBanner;
 
   if (action.kind === 'dash' && me.dashCdMs <= 0) {
-    me.dashMs = 650;
-    me.dashCdMs = 5500;
-    return { state: { ...state, players, lastBanner: `${me.nickname} dashed!`, seq: state.seq + 1 } };
+    me.dashMs = 680;
+    me.dashCdMs = 5000;
+    return { state: { ...state, players, lastBanner: `⚡ ${me.nickname} dashed!`, seq: state.seq + 1 } };
   }
 
   if (me.role === 'hider') {
     if (action.kind === 'smoke' && me.smokeCdMs <= 0) {
-      me.smokeCdMs = 11000;
+      me.smokeCdMs = 10500;
       smokes = [
         ...smokes.slice(-4),
-        { id: `sm_${state.seq}`, x: me.x, y: me.y, r: 58, ttlMs: 4500 },
+        { id: `sm_${state.seq}`, x: me.x, y: me.y, r: 60, ttlMs: 4600 },
       ];
       lastBanner = '💨 A Smoke Bomb deployed!';
       return { state: { ...state, players, smokes, lastBanner, seq: state.seq + 1 } };
     }
     if (action.kind === 'cloak' && me.cloakCdMs <= 0) {
       me.cloakMs = 3200;
-      me.cloakCdMs = 13000;
+      me.cloakCdMs = 12500;
       return { state: { ...state, players, lastBanner: '👻 Someone vanished into cloak!', seq: state.seq + 1 } };
     }
     if (action.kind === 'decoy' && me.decoyCdMs <= 0) {
-      me.decoyCdMs = 12000;
+      me.decoyCdMs = 11500;
       const ang = me.angle + Math.PI * 0.5;
       decoys = [
         ...decoys.slice(-4),
@@ -541,8 +826,8 @@ export function reduceShadowLive(
           ownerId: me.id,
           x: me.x,
           y: me.y,
-          vx: Math.cos(ang) * 95,
-          vy: Math.sin(ang) * 95,
+          vx: Math.cos(ang) * 98,
+          vy: Math.sin(ang) * 98,
           color: me.color,
           emoji: me.emoji,
           ttlMs: 5500,
@@ -552,12 +837,12 @@ export function reduceShadowLive(
     }
   } else {
     if (action.kind === 'radar' && me.radarCdMs <= 0) {
-      me.radarCdMs = 9500;
+      me.radarCdMs = 9000;
       const target = players
-        .filter((p) => p.role === 'hider' && !p.caught && p.cloakMs <= 0)
+        .filter((p) => p.role === 'hider' && !p.caught && !p.escaped && p.cloakMs <= 0)
         .sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
       if (target) {
-        radarPing = { x: target.x, y: target.y, ttlMs: 2600 };
+        radarPing = { x: target.x, y: target.y, ttlMs: 2800 };
         lastBanner = `📡 ${me.nickname} triggered Radar Pulse!`;
       } else {
         lastBanner = `📡 Radar found only silence…`;
@@ -565,8 +850,8 @@ export function reduceShadowLive(
       return { state: { ...state, players, radarPing, lastBanner, seq: state.seq + 1 } };
     }
     if (action.kind === 'surge' && me.surgeCdMs <= 0) {
-      me.surgeMs = 4000;
-      me.surgeCdMs = 11000;
+      me.surgeMs = 4200;
+      me.surgeCdMs = 10500;
       return { state: { ...state, players, lastBanner: `🔦 ${me.nickname} activated Wide Beam!`, seq: state.seq + 1 } };
     }
   }
@@ -581,20 +866,24 @@ export function getShadowLiveBotAction(
 ): ShadowLiveAction | null {
   if (state.winnerId) return null;
   const bot = state.players.find((p) => p.id === botId);
-  if (!bot || bot.caught) return { type: 'TICK_SIM', dtMs: 50 };
+  if (!bot || bot.caught || bot.escaped) return { type: 'TICK_SIM', dtMs: 50 };
 
   const seeker = state.players.find((p) => p.role === 'seeker');
-  const noise = difficulty === 'smart' ? 0.15 : difficulty === 'normal' ? 0.45 : 0.85;
+  const noise = difficulty === 'smart' ? 0.14 : difficulty === 'normal' ? 0.42 : 0.8;
 
   if (bot.role === 'seeker') {
     const visible = state.players
-      .filter((p) => p.role === 'hider' && !p.caught && canSeekerSpot(bot, p, state))
+      .filter((p) => p.role === 'hider' && !p.caught && !p.escaped && canSeekerSpot(bot, p, state))
       .sort((a, b) => Math.hypot(a.x - bot.x, a.y - bot.y) - Math.hypot(b.x - bot.x, b.y - bot.y))[0];
-    const target = visible ?? (state.radarPing ? { x: state.radarPing.x, y: state.radarPing.y } : null);
+    const newestRipple = state.ripples[state.ripples.length - 1];
+    const target =
+      visible ??
+      (state.radarPing ? { x: state.radarPing.x, y: state.radarPing.y } : null) ??
+      (newestRipple ? { x: newestRipple.x, y: newestRipple.y } : null);
     if (!target && state.config.abilitiesEnabled && bot.radarCdMs <= 0 && Math.random() < 0.08) {
       return { type: 'ABILITY', kind: 'radar' };
     }
-    if (target && state.config.abilitiesEnabled && bot.dashCdMs <= 0 && Math.hypot(target.x - bot.x, target.y - bot.y) < 130) {
+    if (target && state.config.abilitiesEnabled && bot.dashCdMs <= 0 && Math.hypot(target.x - bot.x, target.y - bot.y) < 135) {
       return { type: 'ABILITY', kind: 'dash' };
     }
     const tx = target ? target.x : ARENA_W / 2 + Math.cos(state.elapsedMs * 0.0011) * 190;
@@ -603,19 +892,37 @@ export function getShadowLiveBotAction(
     return { type: 'MOVE', dx: Math.cos(ang), dy: Math.sin(ang) };
   }
 
-  // Hider bot: flee Seeker & use Smoke/Cloak/Dash under danger!
+  // Hider bot: flee Seeker, rescue allies, sprint for Keys & Escape Gate!
   if (!seeker) return { type: 'TICK_SIM', dtMs: 50 };
   const dist = Math.hypot(bot.x - seeker.x, bot.y - seeker.y);
-  if (state.config.abilitiesEnabled && dist < 120) {
+  if (state.config.abilitiesEnabled && dist < 125) {
     if (bot.cloakCdMs <= 0) return { type: 'ABILITY', kind: 'cloak' };
     if (bot.smokeCdMs <= 0) return { type: 'ABILITY', kind: 'smoke' };
     if (bot.dashCdMs <= 0) return { type: 'ABILITY', kind: 'dash' };
   }
-  if (dist < 170) {
+  if (dist < 165) {
     const away = Math.atan2(bot.y - seeker.y, bot.x - seeker.x) + (Math.random() - 0.5) * noise;
     return { type: 'MOVE', dx: Math.cos(away), dy: Math.sin(away) };
   }
-  // Otherwise sneak near nearest cover
+  if (state.escapeOpen) {
+    const a = Math.atan2(state.escapeGate.y - bot.y, state.escapeGate.x - bot.x);
+    return { type: 'MOVE', dx: Math.cos(a), dy: Math.sin(a) };
+  }
+  // Try rescuing a safe trapped ally
+  const trapped = state.players.find(
+    (p) => p.role === 'hider' && p.caught && Math.hypot(p.x - seeker.x, p.y - seeker.y) > 120
+  );
+  if (trapped) {
+    const a = Math.atan2(trapped.y - bot.y, trapped.x - bot.x);
+    return { type: 'MOVE', dx: Math.cos(a), dy: Math.sin(a) };
+  }
+  // Grab uncollected key
+  const key = state.keys.find((k) => !k.collected);
+  if (key) {
+    const a = Math.atan2(key.y - bot.y, key.x - bot.x);
+    return { type: 'MOVE', dx: Math.cos(a) * 0.78, dy: Math.sin(a) * 0.78 };
+  }
+  // Sneak near cover
   const cover = state.obstacles.find((r) => r.kind === 'cover');
   if (cover) {
     const cx = cover.x + cover.w / 2;
@@ -632,9 +939,9 @@ export function projectShadowLive(state: ShadowLiveState, playerId: string): Sha
   const me = state.players.find((p) => p.id === playerId) ?? state.players[0];
   const isSeeker = me?.role === 'seeker';
   const seeker = state.players.find((p) => p.role === 'seeker');
-  const baseRange = state.config.visionMode === 'wide' ? 225 : 170;
+  const baseRange = state.config.visionMode === 'wide' ? 228 : 175;
   const visionRange = seeker && seeker.surgeMs > 0 ? baseRange + 75 : baseRange;
-  const baseHalf = state.config.visionMode === 'wide' ? 0.68 : 0.46;
+  const baseHalf = state.config.visionMode === 'wide' ? 0.68 : 0.48;
   const visionHalfAngle = seeker && seeker.surgeMs > 0 ? baseHalf + 0.32 : baseHalf;
 
   return {
@@ -649,6 +956,7 @@ export function projectShadowLive(state: ShadowLiveState, playerId: string): Sha
         p.id === playerId ||
         p.role === 'seeker' ||
         p.caught ||
+        p.escaped ||
         Boolean(seeker && canSeekerSpot(seeker, p, state));
       return {
         id: p.id,
@@ -660,10 +968,14 @@ export function projectShadowLive(state: ShadowLiveState, playerId: string): Sha
         y: canSee ? Math.round(p.y * 10) / 10 : null,
         angle: p.angle,
         caught: p.caught,
+        escaped: p.escaped,
         inCover: isInCover(p.x, p.y, state.obstacles),
         cloaked: p.cloakMs > 0,
         dashing: p.dashMs > 0,
+        speedBoost: p.speedMs > 0,
         score: Math.round(p.score),
+        keysGrabbed: p.keysGrabbed,
+        rescues: p.rescues,
         dashCdMs: p.dashCdMs,
         cloakCdMs: p.cloakCdMs,
         smokeCdMs: p.smokeCdMs,
@@ -675,6 +987,11 @@ export function projectShadowLive(state: ShadowLiveState, playerId: string): Sha
     }),
     smokes: state.smokes,
     decoys: state.decoys.map((d) => ({ id: d.id, x: d.x, y: d.y, color: d.color, emoji: d.emoji })),
+    keys: state.keys,
+    escapeGate: state.escapeGate,
+    escapeOpen: state.escapeOpen,
+    pickups: state.pickups,
+    ripples: state.ripples,
     radarPing: state.radarPing,
     timeLeftMs: state.timeLeftMs,
     elapsedMs: state.elapsedMs,
@@ -685,4 +1002,3 @@ export function projectShadowLive(state: ShadowLiveState, playerId: string): Sha
     seq: state.seq,
   };
 }
-

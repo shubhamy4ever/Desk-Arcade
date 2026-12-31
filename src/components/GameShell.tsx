@@ -444,9 +444,9 @@ export const GameShell: React.FC<GameShellProps> = ({
           <button
             type="button"
             onClick={onToggleBossKey}
-            title="Boss Key (Esc)"
-            aria-label="Stealth boss key"
-            className="hidden sm:flex h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-slate-500 text-slate-400 hover:text-slate-100 items-center justify-center transition cursor-pointer"
+            title="Hide screen — Code Mode (Esc)"
+            aria-label="Stealth code mode"
+            className="flex h-7 w-7 sm:h-8 sm:w-8 rounded-xl border border-slate-700 bg-slate-900/90 hover:border-slate-500 text-slate-300 hover:text-white items-center justify-center transition cursor-pointer shrink-0"
           >
             <EyeOff className="h-3.5 w-3.5" />
           </button>

@@ -105,8 +105,8 @@ const NinjaBoard: React.FC<GameBoardProps<NinjaReflexState, NinjaAction>> = ({
   const myAngle = (meIdx / Math.max(1, view.players.length)) * TAU;
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="flex flex-wrap gap-1.5 justify-center w-full">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="flex flex-wrap gap-1.5 justify-center w-full shrink-0">
         {view.players.map((p) => (
           <div
             key={p.id}
@@ -120,16 +120,20 @@ const NinjaBoard: React.FC<GameBoardProps<NinjaReflexState, NinjaAction>> = ({
         ))}
       </div>
 
-      <div className="w-full rounded-2xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 flex items-center justify-between text-xs font-bold text-amber-100">
+      <div className="w-full shrink-0 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 flex items-center justify-between text-xs font-bold text-amber-100">
         <span className="truncate">{view.lastBanner}</span>
         {view.trial !== 'quickdraw' && <span className="font-mono shrink-0 ml-2">{secsLeft}s</span>}
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={256}
-        className="w-full rounded-3xl border-2 border-slate-700 bg-[#0D0B18] cursor-pointer"
-        style={{ aspectRatio: '320 / 256' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={320}
+          logicalHeight={256}
+          className="rounded-3xl border-2 border-slate-700 bg-[#0D0B18] cursor-pointer"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 320 / 256))',
+            height: 'min(100cqh, calc(100cqw * 256 / 320))',
+          }}
         onClick={handleAct}
         onFrame={({ ctx, width, height, dt }) => {
           const cx = width / 2;
@@ -327,12 +331,13 @@ const NinjaBoard: React.FC<GameBoardProps<NinjaReflexState, NinjaAction>> = ({
           ctx.restore();
         }}
       />
+      </div>
 
       <button
         type="button"
         disabled={view.phase === 'finished'}
         onClick={handleAct}
-        className={`w-full rounded-2xl py-4 text-base font-black transition active:scale-[0.98] cursor-pointer ${
+        className={`w-full shrink-0 rounded-2xl py-4 text-base font-black transition active:scale-[0.98] cursor-pointer ${
           view.trial === 'quickdraw' && view.phase === 'active'
             ? 'bg-amber-400 text-slate-950 shadow-[0_0_32px_rgba(251,191,36,0.5)]'
             : 'bg-violet-500 hover:bg-violet-400 text-white'

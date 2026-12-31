@@ -52,8 +52,8 @@ const PoolBoard: React.FC<GameBoardProps<PoolState, PoolAction>> = ({
   const angleRad = (angleDeg * Math.PI) / 180;
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="flex flex-wrap gap-1.5 justify-center w-full">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="flex flex-wrap gap-1.5 justify-center w-full shrink-0">
         {view.players.map((p, idx) => (
           <div
             key={p.id}
@@ -65,13 +65,17 @@ const PoolBoard: React.FC<GameBoardProps<PoolState, PoolAction>> = ({
         ))}
       </div>
 
-      <div className="text-xs font-bold text-emerald-100 text-center">{view.lastBanner}</div>
+      <div className="text-xs font-bold text-emerald-100 text-center shrink-0">{view.lastBanner}</div>
 
-      <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={200}
-        className="w-full rounded-3xl border-4 border-amber-900 bg-[#064E3B]"
-        style={{ aspectRatio: '320 / 200' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={320}
+          logicalHeight={200}
+          className="rounded-3xl border-4 border-amber-900 bg-[#064E3B]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 320 / 200))',
+            height: 'min(100cqh, calc(100cqw * 200 / 320))',
+          }}
         onFrame={({ ctx, width, height }) => {
           ctx.clearRect(0, 0, width, height);
           ctx.fillStyle = '#065F46';
@@ -124,9 +128,10 @@ const PoolBoard: React.FC<GameBoardProps<PoolState, PoolAction>> = ({
           }
         }}
       />
+      </div>
 
       {isMyTurn && (
-        <div className="w-full glass-panel rounded-2xl p-3 space-y-2 text-xs">
+        <div className="w-full shrink-0 glass-panel rounded-2xl p-3 space-y-2 text-xs">
           <div className="flex items-center gap-2">
             <span className="w-11 text-slate-400">Aim</span>
             <input type="range" min={-180} max={180} value={angleDeg} onChange={(e) => setAngleDeg(Number(e.target.value))} className="flex-1 accent-cyan-400" />

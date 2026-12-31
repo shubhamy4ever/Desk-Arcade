@@ -206,9 +206,9 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
   };
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
       {/* Scoreboard */}
-      <div className="flex flex-wrap gap-1.5 justify-center w-full">
+      <div className="flex flex-wrap gap-1.5 justify-center w-full shrink-0">
         {view.players.map((p) => (
           <div
             key={p.id}
@@ -221,7 +221,7 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
       </div>
 
       {/* Phase Banner + Progress Bar */}
-      <div className="w-full rounded-2xl border border-violet-500/35 bg-violet-500/10 px-3 py-2 text-center space-y-1.5">
+      <div className="w-full shrink-0 rounded-2xl border border-violet-500/35 bg-violet-500/10 px-3 py-2 text-center space-y-1.5">
         <div className="text-xs font-bold text-violet-100 flex items-center justify-center gap-2">
           <span>Round {view.round}/{view.maxRounds}</span>
           <span>·</span>
@@ -247,13 +247,17 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
       </div>
 
       {/* 60fps Animated Shell-Game Canvas */}
-      <ArcadeCanvas
-        logicalWidth={LOGICAL_W}
-        logicalHeight={LOGICAL_H}
-        className={`w-full rounded-3xl border border-violet-500/35 bg-[#0D101B] ${
-          view.phase === 'pick' && !myPicked ? 'cursor-pointer' : ''
-        }`}
-        style={{ aspectRatio: `${LOGICAL_W} / ${LOGICAL_H}` }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={LOGICAL_W}
+          logicalHeight={LOGICAL_H}
+          className={`rounded-3xl border border-violet-500/35 bg-[#0D101B] ${
+            view.phase === 'pick' && !myPicked ? 'cursor-pointer' : ''
+          }`}
+          style={{
+            width: `min(100cqw, calc(100cqh * ${LOGICAL_W} / ${LOGICAL_H}))`,
+            height: `min(100cqh, calc(100cqw * ${LOGICAL_H} / ${LOGICAL_W}))`,
+          }}
         onClick={handleCanvasClick}
         onFrame={({ ctx, width, height }) => {
           ctx.clearRect(0, 0, width, height);
@@ -433,10 +437,11 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
           });
         }}
       />
+      </div>
 
       {/* Quick Numbered Pick Buttons during 'pick' phase (works great on small phones!) */}
       {view.phase === 'pick' && !myPicked && (
-        <div className="grid grid-cols-4 gap-1.5 w-full">
+        <div className="grid grid-cols-4 gap-1.5 w-full shrink-0">
           {view.cupOrder.map((_, slot) => (
             <button
               key={slot}

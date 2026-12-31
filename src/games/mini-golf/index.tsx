@@ -67,8 +67,8 @@ const MiniGolfBoard: React.FC<GameBoardProps<MiniGolfState, MiniGolfAction>> = (
   }, [isHost, view.winnerId, dispatch]);
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="flex flex-wrap gap-1.5 justify-center w-full">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="flex flex-wrap gap-1.5 justify-center w-full shrink-0">
         {view.players.map((p) => (
           <div
             key={p.id}
@@ -80,13 +80,17 @@ const MiniGolfBoard: React.FC<GameBoardProps<MiniGolfState, MiniGolfAction>> = (
         ))}
       </div>
 
-      <div className="text-xs font-bold text-emerald-100 text-center">{view.lastBanner}</div>
+      <div className="text-xs font-bold text-emerald-100 text-center shrink-0">{view.lastBanner}</div>
 
-      <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={240}
-        className="w-full rounded-3xl border-2 border-emerald-500/50 bg-[#0A3A28]"
-        style={{ aspectRatio: '320 / 240' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={320}
+          logicalHeight={240}
+          className="rounded-3xl border-2 border-emerald-500/50 bg-[#0A3A28]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 320 / 240))',
+            height: 'min(100cqh, calc(100cqw * 240 / 320))',
+          }}
         onFrame={({ ctx, width, height, dt }) => {
           const k = Math.min(1, dt * 22);
           ctx.clearRect(0, 0, width, height);
@@ -145,9 +149,10 @@ const MiniGolfBoard: React.FC<GameBoardProps<MiniGolfState, MiniGolfAction>> = (
           }
         }}
       />
+      </div>
 
       {me && !me.sunk && !view.winnerId && (
-        <div className="w-full glass-panel rounded-2xl p-3 space-y-2 text-xs">
+        <div className="w-full shrink-0 glass-panel rounded-2xl p-3 space-y-2 text-xs">
           <div className="flex items-center gap-2">
             <span className="w-11 text-slate-400">Aim</span>
             <input type="range" min={-180} max={180} value={angleDeg} onChange={(e) => setAngleDeg(Number(e.target.value))} className="flex-1 accent-amber-400" />

@@ -71,19 +71,23 @@ const OrbitBoard: React.FC<GameBoardProps<OrbitState, OrbitAction>> = ({
   const secsLeft = Math.max(0, Math.ceil((view.timeLimitMs - view.simTimeMs) / 1000));
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="w-full flex items-center justify-between text-xs font-bold">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="w-full shrink-0 flex items-center justify-between text-xs font-bold">
         <span className="rounded-xl border border-cyan-400/40 bg-cyan-500/10 px-2.5 py-1 text-cyan-200 font-mono">
           ⏱ {secsLeft}s
         </span>
         <span className="text-slate-300">Tap when white orb crosses your arc!</span>
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={360}
-        logicalHeight={300}
-        className="w-full rounded-3xl border border-slate-700/80 bg-[#0D111A]"
-        style={{ aspectRatio: '360 / 300' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={360}
+          logicalHeight={300}
+          className="rounded-3xl border border-slate-700/80 bg-[#0D111A]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 360 / 300))',
+            height: 'min(100cqh, calc(100cqw * 300 / 360))',
+          }}
         onClick={handleStrike}
         onFrame={({ ctx, width, height, dt }) => {
           ctx.clearRect(0, 0, width, height);
@@ -141,12 +145,13 @@ const OrbitBoard: React.FC<GameBoardProps<OrbitState, OrbitAction>> = ({
           particlesRef.current.render(ctx);
         }}
       />
+      </div>
 
       <button
         type="button"
         disabled={Boolean(view.winnerId)}
         onClick={handleStrike}
-        className="w-full rounded-2xl bg-cyan-400 hover:bg-cyan-300 active:scale-[0.98] py-4 text-base font-black text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.3)] cursor-pointer"
+        className="w-full shrink-0 rounded-2xl bg-cyan-400 hover:bg-cyan-300 active:scale-[0.98] py-4 text-base font-black text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.3)] cursor-pointer"
       >
         💫 STRIKE <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
       </button>

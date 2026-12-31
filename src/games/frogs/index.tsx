@@ -94,8 +94,8 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
   });
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full shrink-0">
         {view.players.map((p, idx) => (
           <div
             key={p.id}
@@ -112,18 +112,22 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
         ))}
       </div>
 
-      <div className="w-full rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 flex items-center justify-between text-xs font-bold text-emerald-100">
+      <div className="w-full shrink-0 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 flex items-center justify-between text-xs font-bold text-emerald-100">
         <span className="truncate">{view.lastBanner}</span>
         <span className="font-mono shrink-0 ml-2 text-amber-300">
           R{view.round}/{view.maxRounds} {view.round === 1 ? 'STATIC' : 'MOVING'}
         </span>
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={284}
-        className="w-full rounded-3xl border border-teal-500/40 bg-[#06323F]"
-        style={{ aspectRatio: '320 / 284' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={320}
+          logicalHeight={284}
+          className="rounded-3xl border border-teal-500/40 bg-[#06323F]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 320 / 284))',
+            height: 'min(100cqh, calc(100cqw * 284 / 320))',
+          }}
         onFrame={({ ctx, width, height, dt, elapsed }) => {
           if (!holding) {
             // Sweeps smoothly across the target fan (-145° to -35°)
@@ -222,6 +226,7 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
           particlesRef.current.render(ctx);
         }}
       />
+      </div>
 
       <button
         type="button"
@@ -229,7 +234,7 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
         onPointerDown={(e) => { e.preventDefault(); startHold(); }}
         onPointerUp={(e) => { e.preventDefault(); releaseLeap(); }}
         onPointerCancel={releaseLeap}
-        className={`w-full rounded-2xl py-5 text-lg font-black select-none touch-none transition active:scale-[0.98] cursor-pointer disabled:opacity-45 ${
+        className={`w-full shrink-0 rounded-2xl py-4 sm:py-5 text-lg font-black select-none touch-none transition active:scale-[0.98] cursor-pointer disabled:opacity-45 ${
           holding
             ? 'bg-amber-400 text-slate-950'
             : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'

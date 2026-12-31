@@ -1,10 +1,43 @@
 import React, { useState } from 'react';
-import { FileSpreadsheet, Terminal } from 'lucide-react';
+import { Code2, FileSpreadsheet, Terminal } from 'lucide-react';
 
 interface BossKeyOverlayProps {
   active: boolean;
   onDismiss: () => void;
 }
+
+const CODE_LINES: Array<{ num: number; tokens: Array<{ t: string; c: string }> }> = [
+  { num: 1, tokens: [{ t: 'import', c: 'text-[#FF7B72]' }, { t: ' { createPool, type PoolClient } ', c: 'text-slate-200' }, { t: 'from', c: 'text-[#FF7B72]' }, { t: " './db/pool';", c: 'text-[#A5D6FF]' }] },
+  { num: 2, tokens: [{ t: 'import', c: 'text-[#FF7B72]' }, { t: ' { metrics } ', c: 'text-slate-200' }, { t: 'from', c: 'text-[#FF7B72]' }, { t: " '../telemetry/metrics';", c: 'text-[#A5D6FF]' }] },
+  { num: 3, tokens: [] },
+  { num: 4, tokens: [{ t: 'export interface', c: 'text-[#FF7B72]' }, { t: ' SyncBatchOptions {', c: 'text-slate-200' }] },
+  { num: 5, tokens: [{ t: '  region: ', c: 'text-slate-200' }, { t: 'string', c: 'text-[#79C0FF]' }, { t: ';', c: 'text-slate-400' }] },
+  { num: 6, tokens: [{ t: '  maxRetries?: ', c: 'text-slate-200' }, { t: 'number', c: 'text-[#79C0FF]' }, { t: ';', c: 'text-slate-400' }] },
+  { num: 7, tokens: [{ t: '  dryRun?: ', c: 'text-slate-200' }, { t: 'boolean', c: 'text-[#79C0FF]' }, { t: ';', c: 'text-slate-400' }] },
+  { num: 8, tokens: [{ t: '}', c: 'text-slate-200' }] },
+  { num: 9, tokens: [] },
+  { num: 10, tokens: [{ t: 'export async function', c: 'text-[#FF7B72]' }, { t: ' runLedgerReconcile', c: 'text-[#D2A8FF]' }, { t: '(opts: SyncBatchOptions) {', c: 'text-slate-200' }] },
+  { num: 11, tokens: [{ t: '  const', c: 'text-[#FF7B72]' }, { t: ' startedAt = ', c: 'text-slate-200' }, { t: 'performance', c: 'text-[#79C0FF]' }, { t: '.now();', c: 'text-slate-200' }] },
+  { num: 12, tokens: [{ t: '  const', c: 'text-[#FF7B72]' }, { t: ' pool = createPool({ max: ', c: 'text-slate-200' }, { t: '8', c: 'text-[#79C0FF]' }, { t: ', region: opts.region });', c: 'text-slate-200' }] },
+  { num: 13, tokens: [{ t: '  const', c: 'text-[#FF7B72]' }, { t: ' client: PoolClient = ', c: 'text-slate-200' }, { t: 'await', c: 'text-[#FF7B72]' }, { t: ' pool.connect();', c: 'text-slate-200' }] },
+  { num: 14, tokens: [] },
+  { num: 15, tokens: [{ t: '  try', c: 'text-[#FF7B72]' }, { t: ' {', c: 'text-slate-200' }] },
+  { num: 16, tokens: [{ t: '    // Fetch unverified delta rows from replica', c: 'text-slate-500' }] },
+  { num: 17, tokens: [{ t: '    const', c: 'text-[#FF7B72]' }, { t: ' rows = ', c: 'text-slate-200' }, { t: 'await', c: 'text-[#FF7B72]' }, { t: ' client.query(', c: 'text-slate-200' }] },
+  { num: 18, tokens: [{ t: "      'SELECT id, checksum, updated_at FROM ledger_events WHERE synced_at IS NULL LIMIT 250'", c: 'text-[#A5D6FF]' }] },
+  { num: 19, tokens: [{ t: '    );', c: 'text-slate-200' }] },
+  { num: 20, tokens: [] },
+  { num: 21, tokens: [{ t: '    if', c: 'text-[#FF7B72]' }, { t: ' (opts.dryRun || rows.length === ', c: 'text-slate-200' }, { t: '0', c: 'text-[#79C0FF]' }, { t: ') {', c: 'text-slate-200' }] },
+  { num: 22, tokens: [{ t: '      return', c: 'text-[#FF7B72]' }, { t: ' { synced: ', c: 'text-slate-200' }, { t: '0', c: 'text-[#79C0FF]' }, { t: ', elapsedMs: ', c: 'text-slate-200' }, { t: 'Math.round', c: 'text-[#D2A8FF]' }, { t: '(performance.now() - startedAt) };', c: 'text-slate-200' }] },
+  { num: 23, tokens: [{ t: '    }', c: 'text-slate-200' }] },
+  { num: 24, tokens: [] },
+  { num: 25, tokens: [{ t: '    metrics.histogram(', c: 'text-slate-200' }, { t: "'ledger.batch_size'", c: 'text-[#A5D6FF]' }, { t: ', rows.length);', c: 'text-slate-200' }] },
+  { num: 26, tokens: [{ t: '    return', c: 'text-[#FF7B72]' }, { t: ' { synced: rows.length, elapsedMs: ', c: 'text-slate-200' }, { t: 'Math.round', c: 'text-[#D2A8FF]' }, { t: '(performance.now() - startedAt) };', c: 'text-slate-200' }] },
+  { num: 27, tokens: [{ t: '  } ', c: 'text-slate-200' }, { t: 'finally', c: 'text-[#FF7B72]' }, { t: ' {', c: 'text-slate-200' }] },
+  { num: 28, tokens: [{ t: '    client.release();', c: 'text-slate-200' }] },
+  { num: 29, tokens: [{ t: '  }', c: 'text-slate-200' }] },
+  { num: 30, tokens: [{ t: '}', c: 'text-slate-200' }] },
+];
 
 const LOG_LINES = [
   '[14:02:11.204] INFO  vite v6.4.6 building client bundle for production...',
@@ -32,52 +65,88 @@ const SHEET_ROWS = [
 ];
 
 /**
- * Discrete decoy dark-mode build log / spreadsheet overlay.
+ * Realistic mobile & desktop code-editor / terminal / spreadsheet decoy overlay.
  * Keeps the underlying WebSocket session and game timers running seamlessly.
  */
 export const BossKeyOverlay: React.FC<BossKeyOverlayProps> = ({ active, onDismiss }) => {
-  const [tab, setTab] = useState<'log' | 'sheet'>('log');
+  const [tab, setTab] = useState<'code' | 'log' | 'sheet'>('code');
 
   if (!active) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[#0D1117] text-slate-300 font-mono flex flex-col select-none">
-      <div className="flex items-center justify-between px-4 py-2 border-b border-slate-800 bg-[#161B22] text-xs">
-        <div className="flex items-center gap-3">
+    <div className="fixed inset-0 z-[100] bg-[#0D1117] text-slate-300 font-mono flex flex-col select-none safe-area-pad">
+      {/* Authentic dark IDE tab strip */}
+      <div className="flex items-center justify-between gap-2 px-2 py-1.5 border-b border-slate-800 bg-[#161B22] text-[11px] shrink-0 overflow-x-auto">
+        <div className="flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => setTab('code')}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md shrink-0 cursor-pointer ${
+              tab === 'code'
+                ? 'bg-[#0D1117] text-slate-100 border border-slate-700/80'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Code2 className="h-3.5 w-3.5 text-[#3178C6]" />
+            sync.service.ts
+          </button>
           <button
             type="button"
             onClick={() => setTab('log')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded ${
-              tab === 'log' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md shrink-0 cursor-pointer ${
+              tab === 'log'
+                ? 'bg-[#0D1117] text-slate-100 border border-slate-700/80'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Terminal className="h-3.5 w-3.5" />
-            build-output.log
+            <Terminal className="h-3.5 w-3.5 text-emerald-400/80" />
+            build.log
           </button>
           <button
             type="button"
             onClick={() => setTab('sheet')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded ${
-              tab === 'sheet' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md shrink-0 cursor-pointer ${
+              tab === 'sheet'
+                ? 'bg-[#0D1117] text-slate-100 border border-slate-700/80'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            q4-metrics.csv
+            <FileSpreadsheet className="h-3.5 w-3.5 text-amber-400/80" />
+            metrics.csv
           </button>
         </div>
 
         <button
           type="button"
           onClick={onDismiss}
-          className="text-[11px] text-slate-500 hover:text-slate-300 px-2 py-0.5 rounded border border-slate-800 hover:border-slate-600 cursor-pointer"
-          title="Press Esc to resume"
+          className="text-[10px] text-slate-500 hover:text-slate-300 px-2 py-1 rounded border border-slate-800 hover:border-slate-600 cursor-pointer shrink-0"
+          title="Tap to return (or press Esc)"
         >
-          Esc to resume
+          ← Back
         </button>
       </div>
 
-      <div className="flex-1 overflow-auto p-4 text-xs leading-relaxed">
-        {tab === 'log' ? (
+      {/* Main Editor / Terminal / Sheet Body */}
+      <div className="flex-1 min-h-0 overflow-auto p-3 text-[11px] sm:text-xs leading-relaxed">
+        {tab === 'code' ? (
+          <div className="space-y-0.5 max-w-4xl">
+            {CODE_LINES.map((line) => (
+              <div key={line.num} className="flex items-start gap-3">
+                <span className="w-5 text-right text-slate-600 shrink-0 tabular-nums">
+                  {line.num}
+                </span>
+                <pre className="whitespace-pre-wrap break-all font-mono">
+                  {line.tokens.map((tok, ti) => (
+                    <span key={ti} className={tok.c}>
+                      {tok.t}
+                    </span>
+                  ))}
+                  {line.tokens.length === 0 ? ' ' : null}
+                </pre>
+              </div>
+            ))}
+          </div>
+        ) : tab === 'log' ? (
           <div className="space-y-1 max-w-4xl">
             {LOG_LINES.map((line, i) => (
               <div
@@ -127,7 +196,12 @@ export const BossKeyOverlay: React.FC<BossKeyOverlayProps> = ({ active, onDismis
           </div>
         )}
       </div>
+
+      {/* Subtle VS Code–style status bar */}
+      <div className="flex items-center justify-between px-3 py-1 bg-[#161B22] border-t border-slate-800 text-[10px] text-slate-500 shrink-0">
+        <span>main* · TypeScript 5.8 · UTF-8</span>
+        <span className="tabular-nums">Ln 17, Col 24 · 0 errors</span>
+      </div>
     </div>
   );
 };
-
