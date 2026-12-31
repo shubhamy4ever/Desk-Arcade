@@ -86,17 +86,6 @@ import { ballPushPlugin } from './ball-push';
 import { pinballPlugin } from './pinball';
 import { miniGolfPlugin } from './mini-golf';
 import { poolBilliardsPlugin } from './pool-billiards';
-// Stage 3: Selected Arena & Runner (#68–#69 ONLY)
-import { sumoWrestlingPlugin } from './sumo-wrestling';
-import { frogsPlugin } from './frogs';
-// Stage 4: Sports & Tabletop (#70–#76)
-import { footballChallengePlugin } from './football-challenge';
-import { airHockeyPlugin } from './air-hockey';
-import { pingPongPlugin } from './ping-pong';
-import { ballPushPlugin } from './ball-push';
-import { pinballPlugin } from './pinball';
-import { miniGolfPlugin } from './mini-golf';
-import { poolBilliardsPlugin } from './pool-billiards';
 
 /**
  * Modular Game Plugin Registry — ALL 76 GAMES REGISTERED!
@@ -178,17 +167,6 @@ export const GAME_PLUGINS: GamePlugin[] = [
   memoryCardsPlugin,
   fruitsReflexPlugin,
   ninjaReflexPlugin,
-  // Stage 3 (#68–#69)
-  sumoWrestlingPlugin,
-  frogsPlugin,
-  // Stage 4 (#70–#76)
-  footballChallengePlugin,
-  airHockeyPlugin,
-  pingPongPlugin,
-  ballPushPlugin,
-  pinballPlugin,
-  miniGolfPlugin,
-  poolBilliardsPlugin,
   // Stage 3 (#68–#69)
   sumoWrestlingPlugin,
   frogsPlugin,
