@@ -1,0 +1,92 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build web bundle & sync Capacitor Android
+        run: npm run cap:sync
+
+      - name: Build Android debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Prepare versioned APK
+        id: apk
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          APK_NAME="Desk-Arcade-${TAG}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.apk_name }}
+          path: ${{ steps.apk.outputs.apk_name }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk.outputs.tag }}
+          name: Desk Arcade ${{ steps.apk.outputs.tag }}
+          files: ${{ steps.apk.outputs.apk_name }}
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ## How to Install & Play (Zero Internet Required!)
+
+            1. **Android Host:** Download `${{ steps.apk.outputs.apk_name }}` below, tap to open, allow *"Install unknown apps"* if prompted, and install.
+            2. **Start a Game Night:** Open **Desk Arcade** → tap **Host Party** (if office Wi-Fi blocks phones, turn on your **Mobile Hotspot** with Mobile Data **OFF**).
+            3. **Friends Join (Android OR iPhone):** Friends simply scan the QR code on the host's screen with their phone camera to play instantly in Chrome/Safari — **no app install needed for guests!**
+            4. **Solo or 1-Phone:** Tap **Pass & Play** to share 1 phone or **Play vs Bots** anytime offline.
+
