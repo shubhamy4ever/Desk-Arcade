@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   GameEvent,
   GameLogEntry,
+  LastActionSummary,
   LeaderboardEntry,
   PlayerProfile,
   ReactionEvent,
@@ -58,6 +59,8 @@ export interface HostRoomState {
     state: unknown;
     events: GameEvent[];
     log: GameLogEntry[];
+    actionEventId: number;
+    lastAction: LastActionSummary | null;
     winnerId: string | null;
     startedAt: number;
     turnDeadline: number | null;
@@ -81,7 +84,7 @@ export type HostEngineAction =
   | { type: 'SET_TURN_TIMER'; requesterPlayerId: string; seconds: TurnTimerOption }
   | { type: 'START_GAME'; requesterPlayerId: string }
   | { type: 'GAME_ACTION'; playerId: string; action: unknown }
-  | { type: 'FORCE_SKIP_TURN'; requesterPlayerId: string }
+  | { type: 'FORCE_SKIP_TURN'; requesterPlayerId: string; afkOnly?: boolean }
   | { type: 'TIMER_EXPIRED' }
   | { type: 'SEND_CHAT'; playerId: string; text: string; isPing?: boolean }
   | { type: 'PLAY_AGAIN'; requesterPlayerId: string }
@@ -159,6 +162,92 @@ function formatFallbackLogEntries(
       timestamp: now,
     },
   ];
+}
+
+function inferActionTone(text: string, hasWinner: boolean): LastActionSummary['tone'] {
+  if (hasWinner) return 'good';
+  const lower = text.toLowerCase();
+  if (/bluff caught|caught|liar|explod|boom|boom|eliminat|lost|trap|out|foul|steal|assassin|coup|vote/.test(lower)) {
+    return 'danger';
+  }
+  if (/honest|won|win|bingo|goal|score|perfect|saved|defuse|match|unlock|home/.test(lower)) {
+    return 'good';
+  }
+  if (/burn|nope|attack|shuffle|wild|double|swap|cascade|wave|block|challenge|mr\.?\s*white/.test(lower)) {
+    return 'special';
+  }
+  return 'neutral';
+}
+
+function buildLastActionSummary(
+  plugin: GamePlugin,
+  prevState: unknown,
+  action: unknown,
+  nextState: unknown,
+  actorId: string | null,
+  actorName: string,
+  newLogEntries: GameLogEntry[],
+  winnerId: string | null,
+  eventId: number
+): LastActionSummary {
+  if (plugin.describeAction) {
+    try {
+      const desc = plugin.describeAction(prevState, action, nextState, actorName);
+      if (typeof desc === 'string' && desc.trim()) {
+        return {
+          eventId,
+          actorId,
+          actorName,
+          verb: desc.trim().slice(0, 96),
+          tone: inferActionTone(desc, Boolean(winnerId)),
+        };
+      }
+      if (desc && typeof desc === 'object' && desc.verb.trim()) {
+        return {
+          eventId,
+          actorId,
+          actorName,
+          verb: desc.verb.trim().slice(0, 96),
+          tone: desc.tone ?? inferActionTone(desc.verb, Boolean(winnerId)),
+        };
+      }
+    } catch {
+      // fall through to automatic synthesis
+    }
+  }
+
+  if (newLogEntries.length > 0) {
+    const latest = newLogEntries[newLogEntries.length - 1];
+    const clean = latest.text.trim().slice(0, 96);
+    if (clean) {
+      const tone: LastActionSummary['tone'] =
+        latest.tone === 'danger'
+          ? 'danger'
+          : latest.tone === 'success'
+            ? 'good'
+            : latest.tone === 'warning'
+              ? 'special'
+              : 'neutral';
+      return {
+        eventId,
+        actorId,
+        actorName: latest.actorName || actorName,
+        verb: clean,
+        tone,
+      };
+    }
+  }
+
+  const a = (action && typeof action === 'object' ? action : {}) as Record<string, unknown>;
+  const rawType = typeof a.type === 'string' ? a.type : 'move';
+  const humanized = rawType.toLowerCase().replace(/_/g, ' ');
+  return {
+    eventId,
+    actorId,
+    actorName,
+    verb: winnerId ? `won the match!` : `${humanized}`,
+    tone: winnerId ? 'good' : 'neutral',
+  };
 }
 
 function generateRoomCode(): string {
@@ -509,6 +598,29 @@ export function hostReduce(
       for (const [cid, pid] of Object.entries(nextConnMap)) {
         if (pid === action.targetPlayerId) delete nextConnMap[cid];
       }
+      // Mid-match kicks convert the seat into a Bot so activeGame.state stays 100% synced!
+      if (state.phase === 'playing' || (state.phase === 'victory' && state.activeGame)) {
+        const nextPlayers = state.players.map((p) =>
+          p.playerId === action.targetPlayerId
+            ? {
+                ...p,
+                isBot: true,
+                isConnected: false,
+                nickname: p.nickname.endsWith('(Bot)') ? p.nickname : `${p.nickname} (Bot)`,
+                lastSeenAt: now,
+              }
+            : p
+        );
+        const nextSpecs = state.spectators.filter((p) => p.playerId !== action.targetPlayerId);
+        return {
+          state: {
+            ...state,
+            players: nextPlayers,
+            spectators: nextSpecs,
+            connectionToPlayerId: nextConnMap,
+          },
+        };
+      }
       const nextPlayers = reassignSeats(
         state.players.filter((p) => p.playerId !== action.targetPlayerId)
       );
@@ -742,6 +854,8 @@ export function hostReduce(
                 timestamp: now,
               },
             ],
+            actionEventId: 0,
+            lastAction: null,
             winnerId,
             startedAt: now,
             turnOwnerId,
@@ -827,16 +941,51 @@ export function hostReduce(
           ? computeDeadline(state.turnTimerSeconds, nextTurnOwnerId, winnerId, now)
           : state.activeGame.turnDeadline;
 
+      const shouldEmitLastAction =
+        !isHighFreq ||
+        hasEvents ||
+        newLogEntries.length > 0 ||
+        Boolean(winnerId) ||
+        state.activeGame.lastAction === null;
+      const nextEventId = state.activeGame.actionEventId + (shouldEmitLastAction ? 1 : 0);
+      const actorPlayer = state.players.find((p) => p.playerId === action.playerId);
+      const actorName = actorPlayer?.nickname ?? 'Player';
+      const nextLastAction: LastActionSummary | null = shouldEmitLastAction
+        ? buildLastActionSummary(
+            plugin,
+            state.activeGame.state,
+            action.action,
+            result.state,
+            action.playerId,
+            actorName,
+            newLogEntries,
+            winnerId,
+            nextEventId
+          )
+        : state.activeGame.lastAction;
+
       const nextTournament =
         winnerId && state.tournament?.active
           ? (() => {
               const t = state.tournament!;
               const scores = { ...t.scores };
-              // Party Cup podium scoring: 1st = +3, 2nd = +2, 3rd = +1
+              // Party Cup podium scoring: strictly use plugin.getRankings when available,
+              // otherwise award +3 to the winner ONLY (never arbitrary seat-order points!).
               scores[winnerId] = (scores[winnerId] ?? 0) + 3;
-              const others = state.players.filter((p) => p.playerId !== winnerId);
-              if (others[0]) scores[others[0].playerId] = (scores[others[0].playerId] ?? 0) + 2;
-              if (others[1]) scores[others[1].playerId] = (scores[others[1].playerId] ?? 0) + 1;
+              const rawRanked = plugin.getRankings?.(result.state);
+              if (rawRanked && rawRanked.length > 0) {
+                const validIds = new Set(state.players.map((p) => p.playerId));
+                const seen = new Set<string>([winnerId]);
+                const runnersUp: string[] = [];
+                for (const id of rawRanked) {
+                  if (validIds.has(id) && !seen.has(id)) {
+                    seen.add(id);
+                    runnersUp.push(id);
+                  }
+                }
+                if (runnersUp[0]) scores[runnersUp[0]] = (scores[runnersUp[0]] ?? 0) + 2;
+                if (runnersUp[1]) scores[runnersUp[1]] = (scores[runnersUp[1]] ?? 0) + 1;
+              }
               const history = [...t.history, { gameId: state.activeGame!.gameId, winnerId }];
               const done = history.length >= t.queue.length;
               const championId = done
@@ -859,6 +1008,8 @@ export function hostReduce(
             state: result.state,
             events: nextEvents,
             log: nextLog,
+            actionEventId: nextEventId,
+            lastAction: nextLastAction,
             winnerId,
             turnOwnerId: nextTurnOwnerId,
             turnDeadline: nextDeadline,
@@ -880,37 +1031,97 @@ export function hostReduce(
       const ownerId =
         state.activeGame.turnOwnerId ||
         (plugin.getCurrentTurnPlayerId ? plugin.getCurrentTurnPlayerId(state.activeGame.state) : null);
-      if (!ownerId) return { state, error: 'This game does not have a single active turn to skip.' };
-      const autoMove = plugin.getAutoMove
-        ? plugin.getAutoMove(state.activeGame.state, ownerId)
-        : plugin.getBotMove
-          ? plugin.getBotMove(state.activeGame.state, ownerId)
-          : null;
-      if (!autoMove) {
-        return { state, error: 'No automatic fallback move available.' };
+
+      const pickMove = (gameState: unknown, pid: string) =>
+        plugin.getAutoMove
+          ? plugin.getAutoMove(gameState, pid)
+          : plugin.getBotAction
+            ? plugin.getBotAction(gameState, pid, state.botDifficulty)
+            : plugin.getBotMove
+              ? plugin.getBotMove(gameState, pid)
+              : null;
+
+      // Single active turn skip (unless explicitly requested for AFK disconnected players only)
+      if (ownerId && !action.afkOnly) {
+        const autoMove = pickMove(state.activeGame.state, ownerId);
+        if (!autoMove) {
+          return { state, error: 'No automatic fallback move available.' };
+        }
+        const res = hostReduce(
+          state,
+          { type: 'GAME_ACTION', playerId: ownerId, action: autoMove },
+          pluginMap,
+          now
+        );
+        if (res.state.activeGame) {
+          const skipped = state.players.find((p) => p.playerId === ownerId);
+          return {
+            ...res,
+            state: {
+              ...res.state,
+              activeGame: {
+                ...res.state.activeGame,
+                log: [
+                  ...res.state.activeGame.log,
+                  {
+                    id: `log_skip_${now}`,
+                    text: `⏭️ Host skipped ${skipped?.nickname ?? 'player'}'s turn`,
+                    tone: 'warning' as const,
+                    actorName: skipped?.nickname,
+                    actorColor: skipped?.color,
+                    timestamp: now,
+                  },
+                ].slice(-MAX_LOG_ENTRIES),
+              },
+            },
+          };
+        }
+        return res;
       }
-      const res = hostReduce(
-        state,
-        { type: 'GAME_ACTION', playerId: ownerId, action: autoMove },
-        pluginMap,
-        now
-      );
-      if (res.state.activeGame) {
-        const skipped = state.players.find((p) => p.playerId === ownerId);
+
+      // Simultaneous / non-turn-based AFK handler: auto-act for all disconnected blocking player(s)!
+      const disconnected = state.players.filter((p) => !p.isBot && !p.isConnected);
+      if (disconnected.length === 0) {
+        return { state, error: 'No disconnected players need auto-acting.' };
+      }
+      let nextState = state;
+      const actedNames: string[] = [];
+      for (const p of disconnected) {
+        if (nextState.phase !== 'playing' || !nextState.activeGame) break;
+        const move = plugin.getBotAction
+          ? plugin.getBotAction(nextState.activeGame.state, p.playerId, nextState.botDifficulty)
+          : plugin.getBotMove
+            ? plugin.getBotMove(nextState.activeGame.state, p.playerId)
+            : plugin.getAutoMove
+              ? plugin.getAutoMove(nextState.activeGame.state, p.playerId)
+              : null;
+        if (!move) continue;
+        const res = hostReduce(
+          nextState,
+          { type: 'GAME_ACTION', playerId: p.playerId, action: move },
+          pluginMap,
+          now
+        );
+        if (!res.error) {
+          nextState = res.state;
+          actedNames.push(p.nickname);
+        }
+      }
+      if (actedNames.length === 0) {
+        return { state, error: 'Disconnected players have no pending move right now.' };
+      }
+      if (nextState.activeGame) {
         return {
-          ...res,
           state: {
-            ...res.state,
+            ...nextState,
             activeGame: {
-              ...res.state.activeGame,
+              ...nextState.activeGame,
               log: [
-                ...res.state.activeGame.log,
+                ...nextState.activeGame.log,
                 {
-                  id: `log_skip_${now}`,
-                  text: `⏭️ Host skipped ${skipped?.nickname ?? 'player'}'s turn`,
+                  id: `log_afk_${now}`,
+                  text: `⏭️ Auto-acted for disconnected: ${actedNames.join(', ')}`,
                   tone: 'warning' as const,
-                  actorName: skipped?.nickname,
-                  actorColor: skipped?.color,
                   timestamp: now,
                 },
               ].slice(-MAX_LOG_ENTRIES),
@@ -918,7 +1129,7 @@ export function hostReduce(
           },
         };
       }
-      return res;
+      return { state: nextState };
     }
 
     case 'TIMER_EXPIRED': {
@@ -1043,6 +1254,8 @@ export function hostReduce(
                 timestamp: now,
               },
             ],
+            actionEventId: 0,
+            lastAction: null,
             winnerId: null,
             startedAt: now,
             turnOwnerId,
@@ -1176,6 +1389,7 @@ export function projectStateForPlayer(
         view: plugin.projectForPlayer(state.activeGame.state, playerId),
         events: state.activeGame.events,
         log: state.activeGame.log,
+        lastAction: state.activeGame.lastAction,
         winnerId: state.activeGame.winnerId,
         startedAt: state.activeGame.startedAt,
         turnDeadline: state.activeGame.turnDeadline,

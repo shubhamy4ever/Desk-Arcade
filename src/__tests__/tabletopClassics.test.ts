@@ -38,6 +38,46 @@ describe('Coup', () => {
     expect(caught.loseCardPlayerId).toBe('p1');
     expect(getCoupBotMove(caught, 'p1')).not.toBeNull();
   });
+
+  it('resolves original Steal/Foreign Aid after a challenged block fails', () => {
+    const base = createInitialCoupState(makePlayers(2));
+    const rigged = {
+      ...base,
+      players: [
+        { ...base.players[0], coins: 2, cards: [{ id: 'a1', role: 'captain' as const, revealed: false }, { id: 'a2', role: 'duke' as const, revealed: false }] },
+        { ...base.players[1], coins: 3, cards: [{ id: 'b1', role: 'duke' as const, revealed: false }, { id: 'b2', role: 'contessa' as const, revealed: false }] },
+      ],
+    };
+
+    // P1 steals from P2 -> P2 falsely blocks claiming Captain -> P1 challenges -> P2 loses 1 card -> Steal resolves (+2/-2)!
+    let s = reduceCoup(rigged, { type: 'ACT', kind: 'steal', targetPlayerId: 'p2' }, 'p1').state;
+    s = reduceCoup(s, { type: 'BLOCK', role: 'captain' }, 'p2').state;
+    s = reduceCoup(s, { type: 'CHALLENGE' }, 'p1').state;
+    expect(s.phase).toBe('lose-card');
+    expect(s.loseCardPlayerId).toBe('p2');
+    s = reduceCoup(s, { type: 'LOSE_CARD', cardId: 'b1' }, 'p2').state;
+    expect(s.players[0].coins).toBe(4);
+    expect(s.players[1].coins).toBe(1);
+    expect(s.players[1].cards.filter((c) => c.revealed)).toHaveLength(1);
+    expect(s.phase).toBe('turn');
+  });
+
+  it('executes Foreign Aid (+2) after a bluffed Duke block is caught', () => {
+    const base = createInitialCoupState(makePlayers(2));
+    const rigged = {
+      ...base,
+      players: [
+        { ...base.players[0], coins: 2, cards: [{ id: 'a1', role: 'captain' as const, revealed: false }, { id: 'a2', role: 'assassin' as const, revealed: false }] },
+        { ...base.players[1], coins: 2, cards: [{ id: 'b1', role: 'captain' as const, revealed: false }, { id: 'b2', role: 'contessa' as const, revealed: false }] },
+      ],
+    };
+    let s = reduceCoup(rigged, { type: 'ACT', kind: 'foreign-aid' }, 'p1').state;
+    s = reduceCoup(s, { type: 'BLOCK', role: 'duke' }, 'p2').state;
+    s = reduceCoup(s, { type: 'CHALLENGE' }, 'p1').state;
+    s = reduceCoup(s, { type: 'LOSE_CARD', cardId: 'b2' }, 'p2').state;
+    expect(s.players[0].coins).toBe(4);
+    expect(s.phase).toBe('turn');
+  });
 });
 
 describe('Love Letter', () => {

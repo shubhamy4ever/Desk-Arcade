@@ -230,6 +230,31 @@ export const skullAndRosesPlugin: GamePlugin<
   getCurrentTurnPlayerId: getSkullCurrentTurnPlayerId,
   getBotMove: getSkullBotMove,
   getAutoMove: getSkullBotMove,
+  getRankings: (s) =>
+    [...s.players]
+      .sort((a, b) => b.points - a.points || Number(b.isAlive) - Number(a.isAlive))
+      .map((p) => p.id),
+  describeAction: (_prev, action, next) => {
+    switch (action.type) {
+      case 'PLACE_DISC':
+        return { verb: 'placed a coaster face-down', tone: 'neutral' };
+      case 'BID':
+        return { verb: `bid ${action.amount} Rose${action.amount === 1 ? '' : 's'}`, tone: 'special' };
+      case 'PASS_BID':
+        return { verb: 'passed bidding', tone: 'neutral' };
+      case 'FLIP_PLAYER': {
+        const target = next.players.find((p) => p.id === action.targetPlayerId)?.nickname ?? 'a disc';
+        if (next.lastBanner.toLowerCase().includes('skull')) {
+          return { verb: `flipped a SKULL on ${target}!`, tone: 'danger' };
+        }
+        return { verb: `flipped a Rose on ${target}`, tone: 'good' };
+      }
+      case 'NEXT_ROUND':
+        return { verb: `started round ${next.round}`, tone: 'neutral' };
+      default:
+        return null;
+    }
+  },
   formatLog: (events) => formatSkullLog(events),
   renderBoard: SkullBoard,
 };

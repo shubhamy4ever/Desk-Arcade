@@ -125,6 +125,18 @@ export const silentUndercoverPlugin: GamePlugin<UndercoverState, ReturnType<type
     }
     return null;
   },
+  describeAction: (prev, action, next) => {
+    if (action.type === 'SUBMIT_CLUE') {
+      return { verb: `gave clue "${action.word}"`, tone: 'special' };
+    }
+    if (action.type === 'VOTE') {
+      if (prev.phase === 'vote' && next.phase !== 'vote') {
+        return { verb: next.lastBanner || 'Vote tallied', tone: next.lastBanner?.includes('tied') ? 'special' : 'danger' };
+      }
+      return { verb: 'cast a vote', tone: 'neutral' };
+    }
+    return null;
+  },
   renderBoard: UcBoard,
   renderSettings: UcSettings,
 };

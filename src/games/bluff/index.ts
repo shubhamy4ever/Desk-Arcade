@@ -79,6 +79,42 @@ export const bluffPlugin: GamePlugin<
     }
     return null;
   },
+  getRankings: (state) =>
+    [...state.players]
+      .sort((a, b) => a.hand.length - b.hand.length)
+      .map((p) => p.id),
+  describeAction: (prev, action, next) => {
+    if (action.type === 'DROP_CARDS') {
+      const rank = action.declaredRank ?? prev.activeDeclaredRank ?? next.activeDeclaredRank ?? '?';
+      const n = action.cardIds.length;
+      const dropper = next.lastDrop
+        ? next.players.find((p) => p.id === next.lastDrop!.playerId)
+        : undefined;
+      const isFinal = Boolean(dropper && dropper.hand.length === 0);
+      return {
+        verb: `claimed ${n}× ${rank}${isFinal ? ' (final!)' : ''}`,
+        tone: isFinal ? 'special' : 'neutral',
+      };
+    }
+    if (action.type === 'CALL_BLUFF') {
+      if (next.revealInfo) {
+        return next.revealInfo.wasBluff
+          ? { verb: 'called BLUFF — CAUGHT!', tone: 'danger' }
+          : { verb: 'called BLUFF — HONEST!', tone: 'good' };
+      }
+      return { verb: 'called BLUFF!', tone: 'special' };
+    }
+    if (action.type === 'PASS') {
+      if (prev.centerPile.length > 0 && next.centerPile.length === 0) {
+        return { verb: 'passed — pile burned!', tone: 'special' };
+      }
+      return { verb: 'passed', tone: 'neutral' };
+    }
+    if (action.type === 'ADVANCE_AFTER_REVEAL') {
+      return { verb: 'started next round', tone: 'neutral' };
+    }
+    return null;
+  },
   formatLog: (events, state) => {
     const entries: GameLogEntry[] = [];
     const byId = new Map(state.players.map((p) => [p.id, p]));

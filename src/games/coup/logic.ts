@@ -55,6 +55,7 @@ export interface CoupState {
   deck: CoupRole[];
   currentTurnIndex: number;
   pending: CoupPending | null;
+  pendingAfterLoseCard: CoupPending | null;
   loseCardPlayerId: string | null;
   loseCardReason: string | null;
   lastBanner: string;
@@ -147,15 +148,39 @@ function advanceTurn(state: CoupState): CoupState {
     loseCardPlayerId: null,
     loseCardReason: null,
     currentTurnIndex: nextIdx,
+    pendingAfterLoseCard: null,
     lastBanner: `${checked.players[nextIdx].nickname}'s turn!`,
   };
 }
 
-function promptLoseCard(state: CoupState, targetId: string, reason: string): CoupState {
+function finishAfterLoseCard(
+  state: CoupState,
+  pendingAction: CoupPending | null,
+  rng: () => number
+): CoupState {
+  const checked = maybeWin({ ...state, pendingAfterLoseCard: null });
+  if (checked.phase === 'finished') return checked;
+  if (pendingAction) {
+    return resolveActionEffect(
+      { ...checked, pending: null, loseCardPlayerId: null, loseCardReason: null },
+      pendingAction,
+      rng
+    );
+  }
+  return advanceTurn(checked);
+}
+
+function promptLoseCard(
+  state: CoupState,
+  targetId: string,
+  reason: string,
+  followUpAction: CoupPending | null = null,
+  rng: () => number = Math.random
+): CoupState {
   const target = state.players.find((p) => p.id === targetId);
-  if (!target) return advanceTurn(state);
+  if (!target) return finishAfterLoseCard(state, followUpAction, rng);
   const unrevealed = target.cards.filter((c) => !c.revealed);
-  if (unrevealed.length === 0) return advanceTurn(state);
+  if (unrevealed.length === 0) return finishAfterLoseCard(state, followUpAction, rng);
   if (unrevealed.length === 1) {
     // Auto-reveal last card!
     const players = state.players.map((p) =>
@@ -166,12 +191,13 @@ function promptLoseCard(state: CoupState, targetId: string, reason: string): Cou
       players,
       lastBanner: `💀 ${target.nickname} lost their ${COUP_META[unrevealed[0].role].label} and is OUT!`,
     };
-    return advanceTurn(updated);
+    return finishAfterLoseCard(updated, followUpAction, rng);
   }
   return {
     ...state,
     phase: 'lose-card',
     pending: null,
+    pendingAfterLoseCard: followUpAction,
     loseCardPlayerId: targetId,
     loseCardReason: reason,
     lastBanner: `${target.nickname}: ${reason}`,
@@ -270,6 +296,7 @@ export function createInitialCoupState(roomPlayers: RoomPlayer[], rng: () => num
     deck: fullDeck,
     currentTurnIndex: 0,
     pending: null,
+    pendingAfterLoseCard: null,
     loseCardPlayerId: null,
     loseCardReason: null,
     lastBanner: `${players[0]?.nickname ?? 'Player'}'s turn — take an action or bluff!`,
@@ -306,7 +333,7 @@ export function reduceCoup(
       lastBanner: `💀 ${me.nickname} lost ${COUP_META[card.role].label}!`,
     };
     return {
-      state: advanceTurn(updated),
+      state: finishAfterLoseCard(updated, state.pendingAfterLoseCard ?? null, rng),
       events: [makeEvent(seq, 'LOST_CARD', { actorName: me.nickname, actorColor: me.color, role: COUP_META[card.role].label })],
     };
   }
@@ -393,18 +420,29 @@ export function reduceCoup(
         };
       }
 
-      // Bluff caught! Claimant loses 1 card (and if it was action-response, action fails!)
+      // Bluff caught! Claimant loses 1 card (and if it was block-response, original action resolves AFTER card loss!)
       const msg = `🚨 CAUGHT! ${claimant.nickname} did NOT have ${COUP_META[claimedRole].label}!`;
       if (p.stage === 'block-response') {
-        // Block fails, original action resolves AFTER claimant loses a card? To keep simple & deadlock-free, resolve action & lose card:
-        const afterCatch = promptLoseCard({ ...state, seq, lastBanner: msg }, claimant.id, 'Bluffing block caught! Lose 1 card.');
+        const afterCatch = promptLoseCard(
+          { ...state, seq, lastBanner: msg },
+          claimant.id,
+          'Bluffing block caught! Lose 1 card.',
+          p,
+          rng
+        );
         return {
           state: afterCatch,
           events: [makeEvent(seq, 'CHALLENGE_WIN', { actorName: sender.nickname, targetName: claimant.nickname })],
         };
       }
       return {
-        state: promptLoseCard({ ...state, seq, lastBanner: `${actor?.nickname ?? ''} caught bluffing!` }, claimant.id, 'Bluff caught! Lose 1 card.'),
+        state: promptLoseCard(
+          { ...state, seq, lastBanner: `${actor?.nickname ?? ''} caught bluffing!` },
+          claimant.id,
+          'Bluff caught! Lose 1 card.',
+          null,
+          rng
+        ),
         events: [makeEvent(seq, 'CHALLENGE_WIN', { actorName: sender.nickname, targetName: claimant.nickname })],
       };
     }

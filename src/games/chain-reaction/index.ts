@@ -76,6 +76,26 @@ export const chainReactionPlugin: GamePlugin<
     }
     return null;
   },
+  getRankings: (state) => {
+    const counts = new Map<string, number>();
+    for (const p of state.players) counts.set(p.id, 0);
+    for (const row of state.grid) {
+      for (const cell of row) {
+        if (cell.ownerId) counts.set(cell.ownerId, (counts.get(cell.ownerId) ?? 0) + cell.count);
+      }
+    }
+    return [...state.players]
+      .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))
+      .map((p) => p.id);
+  },
+  describeAction: (_prev, action, next) => {
+    if (action.type === 'PLACE_ORB') {
+      if (next.winnerId) return { verb: 'wiped the board!', tone: 'good' };
+      // Let formatLog's CHAIN_WAVES / ORB_PLACED entries supply exact wave counts cleanly.
+      return null;
+    }
+    return null;
+  },
   formatLog: (events, state) => {
     const entries: GameLogEntry[] = [];
     const byId = new Map(state.players.map((p) => [p.id, p]));

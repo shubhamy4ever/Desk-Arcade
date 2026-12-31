@@ -115,7 +115,22 @@ export function reduceMafia(
   }
   const tally: Record<string, number> = {};
   for (const tid of Object.values(votes)) tally[tid] = (tally[tid] || 0) + 1;
-  const outId = Object.entries(tally).sort((a, b) => b[1] - a[1])[0][0];
+  const sorted = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+  // Vote tie results in no-lynch and clears stale detective result for next night!
+  if (sorted.length >= 2 && sorted[0][1] === sorted[1][1]) {
+    return {
+      state: {
+        ...state,
+        votes: {},
+        detectiveResult: null,
+        day: state.day + 1,
+        phase: 'night',
+        lastBanner: `Vote tied — nobody was eliminated. Night ${state.day + 1} begins.`,
+        seq: state.seq + 1,
+      },
+    };
+  }
+  const outId = sorted[0][0];
   const players = state.players.map((p) => (p.id === outId ? { ...p, alive: false } : p));
   const out = players.find((p) => p.id === outId);
   const winnerId = checkMafiaWinner(players);
@@ -125,6 +140,7 @@ export function reduceMafia(
       ...state,
       players,
       votes: {},
+      detectiveResult: null,
       day: state.day + 1,
       phase: winnerId ? 'finished' : 'night',
       lastBanner: winnerId

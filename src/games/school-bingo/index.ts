@@ -71,6 +71,33 @@ export const schoolBingoPlugin: GamePlugin<
     }
     return null;
   },
+  getRankings: (state) =>
+    [...state.players]
+      .sort((a, b) =>
+        state.config.variant === 'anti-bingo'
+          ? a.linesCount - b.linesCount
+          : b.linesCount - a.linesCount
+      )
+      .map((p) => p.id),
+  describeAction: (_prev, action, next) => {
+    switch (action.type) {
+      case 'CALL_NUMBER':
+        return {
+          verb: next.winnerId ? `called ${action.number} — BINGO!` : `called ${action.number}`,
+          tone: next.winnerId ? 'good' : 'special',
+        };
+      case 'USE_DOUBLE_CALL':
+        return { verb: 'activated Double Call!', tone: 'special' };
+      case 'USE_SWAP':
+        return { verb: 'swapped 2 grid cells', tone: 'special' };
+      case 'READY':
+        return { verb: 'locked grid (Ready)', tone: 'good' };
+      case 'AUTO_FILL':
+        return { verb: 'auto-filled grid', tone: 'neutral' };
+      default:
+        return null;
+    }
+  },
   formatLog: formatBingoLog,
   renderBoard: SchoolBingoBoard,
   renderSettings: SchoolBingoSettings,

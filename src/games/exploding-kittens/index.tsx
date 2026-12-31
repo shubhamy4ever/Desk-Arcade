@@ -549,6 +549,40 @@ export const explodingKittensPlugin: GamePlugin<
   getCurrentTurnPlayerId: getEkCurrentTurnPlayerId,
   getBotMove: getEkBotMove,
   getAutoMove: getEkBotMove,
+  getRankings: (s) =>
+    [...s.players]
+      .sort((a, b) => Number(b.isAlive) - Number(a.isAlive) || b.hand.length - a.hand.length)
+      .map((p) => p.id),
+  describeAction: (prev, action, next) => {
+    switch (action.type) {
+      case 'PLAY_CARD': {
+        const card = prev.players
+          .flatMap((p) => p.hand)
+          .find((c) => c.id === action.cardId);
+        return { verb: `played ${card?.kind ?? 'card'}`, tone: card?.kind === 'attack' ? 'danger' : 'special' };
+      }
+      case 'PLAY_CAT_PAIR':
+        return { verb: 'played Cat Pair steal!', tone: 'special' };
+      case 'DRAW': {
+        const exploded = next.players.some((p) => !p.isAlive && prev.players.find((o) => o.id === p.id)?.isAlive);
+        if (exploded) return { verb: 'drew an Exploding Kitten!', tone: 'danger' };
+        if (next.phase === 'insert-kitten') return { verb: 'DEFUSED a Kitten!', tone: 'good' };
+        return { verb: 'drew a card', tone: 'neutral' };
+      }
+      case 'NOPE':
+        return { verb: 'played NOPE!', tone: 'danger' };
+      case 'PASS_NOPE':
+        return { verb: 'passed Nope', tone: 'neutral' };
+      case 'RESOLVE_PENDING':
+        return { verb: 'resolved action', tone: 'neutral' };
+      case 'GIVE_FAVOR_CARD':
+        return { verb: 'handed over a card', tone: 'neutral' };
+      case 'INSERT_KITTEN':
+        return { verb: 're-buried the Kitten', tone: 'special' };
+      default:
+        return null;
+    }
+  },
   formatLog: (events) => formatEkLog(events),
   renderBoard: EkBoard,
   renderSettings: EkSettings,

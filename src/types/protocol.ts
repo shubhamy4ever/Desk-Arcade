@@ -88,11 +88,20 @@ export interface ReactionEvent {
 
 export type RoomPhase = 'lobby' | 'playing' | 'victory';
 
+export interface LastActionSummary {
+  eventId: number;
+  actorId: string | null;
+  actorName: string;
+  verb: string;
+  tone: 'neutral' | 'good' | 'danger' | 'special';
+}
+
 export interface ActiveGamePublicSnapshot {
   gameId: string;
   view: unknown;
   events: GameEvent[];
   log: GameLogEntry[];
+  lastAction: LastActionSummary | null;
   winnerId: string | null;
   startedAt: number;
   turnDeadline: number | null;

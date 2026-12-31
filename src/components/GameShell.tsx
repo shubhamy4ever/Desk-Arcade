@@ -5,11 +5,13 @@ import {
   HelpCircle,
   LogOut,
   MessageSquare,
+  MoreVertical,
   RotateCcw,
   ScrollText,
   SkipForward,
   Timer,
   Trophy,
+  UserX,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -89,6 +91,45 @@ const TurnTimerBadge: React.FC = React.memo(() => {
   );
 });
 
+const LAST_ACTION_TONE: Record<'neutral' | 'good' | 'danger' | 'special', string> = {
+  neutral: 'text-slate-200',
+  good: 'text-emerald-300',
+  danger: 'text-rose-300',
+  special: 'text-amber-300',
+};
+
+/**
+ * Fixed-height (32px) Last Move Bar subscribing strictly to lastAction in Zustand.
+ * Keyed on eventId for crisp pop animation with ZERO layout shift on 360px phones!
+ */
+const LastActionBar: React.FC = React.memo(() => {
+  const lastAction = useGameStore((s) => s.lastAction);
+  return (
+    <div className="h-8 px-3 border-b border-slate-800/50 bg-[#0D111A] flex items-center justify-center overflow-hidden shrink-0 tabular-nums">
+      {lastAction ? (
+        <div
+          key={lastAction.eventId}
+          className="flex items-center gap-1.5 min-w-0 text-[11px] font-bold animate-fade-in"
+        >
+          <span className="text-slate-500 uppercase tracking-wider text-[9px] shrink-0">
+            Last
+          </span>
+          <span className="text-white truncate max-w-[96px] shrink-0">
+            {lastAction.actorName}
+          </span>
+          <span className={`truncate ${LAST_ACTION_TONE[lastAction.tone]}`}>
+            {lastAction.verb}
+          </span>
+        </div>
+      ) : (
+        <span className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest">
+          Waiting for first move…
+        </span>
+      )}
+    </div>
+  );
+});
+
 const MemoBoardSlot = React.memo(
   ({
     Board,
@@ -135,7 +176,7 @@ interface GameShellProps {
   onDispatchAction: (action: unknown) => void;
   onSendReaction: (emoji: string) => void;
   onSendChat: (text: string, isPing?: boolean) => void;
-  onForceSkip: () => void;
+  onForceSkip: (afkOnly?: boolean) => void;
   onToggleBossKey: () => void;
   onShowResults?: () => void;
   onPlayAgain?: () => void;
@@ -169,6 +210,7 @@ export const GameShell: React.FC<GameShellProps> = ({
   const [logOpen, setLogOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [seenLogCount, setSeenLogCount] = useState(0);
   const [seenChatCount, setSeenChatCount] = useState(0);
   const [handoffRevealedFor, setHandoffRevealedFor] = useState<string | null>(null);
@@ -182,6 +224,7 @@ export const GameShell: React.FC<GameShellProps> = ({
   const latestEntry = logEntries.length > 0 ? logEntries[logEntries.length - 1] : null;
   const hasUnreadLog = !logOpen && logEntries.length > seenLogCount;
   const hasUnreadChat = !chatOpen && room.chat.length > seenChatCount;
+  const hasDisconnectedPlayer = room.players.some((p) => !p.isBot && !p.isConnected);
   const isSpectator = room.spectators.some((s) => s.playerId === myPlayerId);
   const turnOwner = active?.turnOwnerId
     ? room.players.find((p) => p.playerId === active.turnOwnerId)
@@ -259,9 +302,9 @@ export const GameShell: React.FC<GameShellProps> = ({
 
   return (
     <div className="min-h-full w-full flex flex-col bg-[#0B0E14] safe-area-pad">
-      {/* Compact Top Bar — fits cleanly on 360px mobile portrait with zero overflow */}
-      <header className="flex items-center justify-between gap-1 px-2 py-2 border-b border-slate-800/80 bg-[#0B0E14]/95 sticky top-0 z-30">
-        <div className="flex items-center gap-1 min-w-0">
+      {/* Compact Top Bar — fits cleanly on 360px mobile portrait with zero title crushing */}
+      <header className="relative flex items-center justify-between gap-1.5 px-2 py-2 border-b border-slate-800/80 bg-[#0B0E14]/95 sticky top-0 z-30">
+        <div className="flex items-center gap-1 min-w-0 flex-1">
           {isHost ? (
             <button
               type="button"
@@ -288,7 +331,7 @@ export const GameShell: React.FC<GameShellProps> = ({
             </button>
           )}
           <span className="text-base shrink-0">{plugin?.icon}</span>
-          <span className="text-xs sm:text-sm font-black text-white truncate max-w-[82px] sm:max-w-[180px]">
+          <span className="text-xs sm:text-sm font-black text-white truncate min-w-0">
             {plugin?.name ?? 'Game'}
           </span>
           {room.tournament?.active && (
@@ -299,36 +342,49 @@ export const GameShell: React.FC<GameShellProps> = ({
           <TurnTimerBadge />
         </div>
 
-        {/* Right utility bar: Rules, Skip(host), Chat, Log, Boss-Key */}
+        {/* Right utility bar: full row on sm+, compact [Skip/AFK][SFX][More] on 360px mobile */}
         <div className="flex items-center gap-1 shrink-0">
+          {isHost && !isMatchOver && isTurnBasedGame && Boolean(active?.turnOwnerId) && (
+            <button
+              type="button"
+              onClick={() => onForceSkip(false)}
+              title="Force skip current turn"
+              aria-label="Force skip turn"
+              className="h-7 w-7 sm:h-8 sm:w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-amber-500/60 text-amber-300/90 flex items-center justify-center transition cursor-pointer"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {isHost && !isMatchOver && hasDisconnectedPlayer && (!isTurnBasedGame || !active?.turnOwnerId) && (
+            <button
+              type="button"
+              onClick={() => onForceSkip(true)}
+              title="Auto-act for disconnected AFK player(s)"
+              aria-label="Auto-act for disconnected player"
+              className="h-7 sm:h-8 px-2 rounded-xl border border-rose-500/60 bg-rose-500/20 text-rose-200 text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
+            >
+              <UserX className="h-3 w-3" />
+              <span>AFK</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setRulesOpen(true)}
             title="Rules"
             aria-label="Open rules"
-            className="h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-slate-600 text-slate-300 flex items-center justify-center transition cursor-pointer"
+            className="hidden sm:flex h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-slate-600 text-slate-300 items-center justify-center transition cursor-pointer"
           >
             <HelpCircle className="h-3.5 w-3.5" />
           </button>
-
-          {isHost && isTurnBasedGame && Boolean(active?.turnOwnerId) && (
-            <button
-              type="button"
-              onClick={onForceSkip}
-              title="Force skip current turn"
-              aria-label="Force skip turn"
-              className="h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-amber-500/60 text-amber-300/90 flex items-center justify-center transition cursor-pointer"
-            >
-              <SkipForward className="h-3.5 w-3.5" />
-            </button>
-          )}
 
           <button
             type="button"
             onClick={() => setChatOpen((v) => !v)}
             title="Chat & Quick Pings"
             aria-label="Toggle chat"
-            className={`relative h-8 w-8 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+            className={`hidden sm:flex relative h-8 w-8 rounded-xl border items-center justify-center transition cursor-pointer ${
               chatOpen
                 ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
                 : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -345,7 +401,7 @@ export const GameShell: React.FC<GameShellProps> = ({
             onClick={() => setLogOpen((v) => !v)}
             aria-label="Toggle game log"
             title="Game Log"
-            className={`relative h-8 w-8 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+            className={`hidden sm:flex relative h-8 w-8 rounded-xl border items-center justify-center transition cursor-pointer ${
               logOpen
                 ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
                 : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -362,7 +418,7 @@ export const GameShell: React.FC<GameShellProps> = ({
             onClick={onToggleSound}
             title={soundEnabled ? 'Mute SFX' : 'Enable SFX'}
             aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-            className={`h-8 w-8 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+            className={`h-7 w-7 sm:h-8 sm:w-8 rounded-xl border flex items-center justify-center transition cursor-pointer ${
               soundEnabled
                 ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
                 : 'border-slate-800 bg-slate-900/90 text-slate-500 hover:text-slate-200'
@@ -376,50 +432,122 @@ export const GameShell: React.FC<GameShellProps> = ({
             onClick={onToggleBossKey}
             title="Boss Key (Esc)"
             aria-label="Stealth boss key"
-            className="h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-slate-500 text-slate-400 hover:text-slate-100 flex items-center justify-center transition cursor-pointer"
+            className="hidden sm:flex h-8 w-8 rounded-xl border border-slate-800 bg-slate-900/90 hover:border-slate-500 text-slate-400 hover:text-slate-100 items-center justify-center transition cursor-pointer"
           >
             <EyeOff className="h-3.5 w-3.5" />
           </button>
+
+          {/* Mobile <640px compact menu popover */}
+          <div className="relative sm:hidden">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="More options"
+              className="relative h-7 w-7 rounded-xl border border-slate-800 bg-slate-900/90 text-slate-300 flex items-center justify-center transition cursor-pointer"
+            >
+              <MoreVertical className="h-3.5 w-3.5" />
+              {(hasUnreadChat || hasUnreadLog) && (
+                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-cyan-400" />
+              )}
+            </button>
+            {menuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+                <div className="absolute right-0 mt-1.5 w-44 rounded-2xl border border-slate-700 bg-[#0F141D] shadow-2xl p-1.5 z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setRulesOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5 text-slate-400" /> Rules
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setChatOpen(true);
+                    }}
+                    className="w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <MessageSquare className="h-3.5 w-3.5 text-slate-400" /> Chat
+                    </span>
+                    {hasUnreadChat && <span className="h-2 w-2 rounded-full bg-emerald-400" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setLogOpen(true);
+                    }}
+                    className="w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ScrollText className="h-3.5 w-3.5 text-slate-400" /> Match Log
+                    </span>
+                    {hasUnreadLog && <span className="h-2 w-2 rounded-full bg-cyan-400" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onToggleBossKey();
+                    }}
+                    className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <EyeOff className="h-3.5 w-3.5 text-slate-400" /> Stealth Mode
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Subtle ticker + reaction strip */}
+      {/* Turn Strip + Reaction Bar (turn pill ALWAYS visible on mobile portrait!) */}
       <div className="flex items-center justify-between gap-2 px-3 py-1 border-b border-slate-800/50 bg-slate-950/60">
-        <button
-          type="button"
-          onClick={() => setLogOpen(true)}
-          className="flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer"
-        >
-          {latestEntry?.actorColor && (
-            <span
-              className="h-1.5 w-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: latestEntry.actorColor }}
-            />
-          )}
-          <span className="text-[11px] text-slate-300 truncate">
-            {isLiveGame
-              ? latestEntry && latestEntry.tone !== 'neutral'
-                ? latestEntry.text
-                : '● LIVE'
-              : latestEntry
-                ? latestEntry.text
-                : 'Match active'}
-          </span>
-        </button>
-
-        {isTurnBasedGame && !isLiveGame && !isMatchOver && turnOwner && (
+        {isTurnBasedGame && !isLiveGame && !isMatchOver && turnOwner ? (
           <div
             key={turnFlashKey ?? turnOwner.playerId}
-            className="hidden sm:inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0 animate-pop-in"
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black shrink-0 max-w-[140px] sm:max-w-[200px] animate-pop-in ${
+              turnOwner.playerId === myPlayerId ? 'ring-1 ring-white/40' : ''
+            }`}
             style={{
-              borderColor: `${turnOwner.color}88`,
-              backgroundColor: `${turnOwner.color}1F`,
-              color: turnOwner.color,
+              borderColor: `${turnOwner.color}${turnOwner.playerId === myPlayerId ? 'EE' : '88'}`,
+              backgroundColor: `${turnOwner.color}${turnOwner.playerId === myPlayerId ? '33' : '1F'}`,
+              color: turnOwner.playerId === myPlayerId ? '#FFFFFF' : turnOwner.color,
             }}
           >
-            <span>{turnOwner.emoji}</span>
-            <span>{turnOwner.playerId === myPlayerId ? 'Your turn' : `${turnOwner.nickname}`}</span>
+            <span className="shrink-0">{turnOwner.emoji}</span>
+            <span className="truncate max-w-[110px]">
+              {turnOwner.playerId === myPlayerId ? 'YOUR TURN' : `${turnOwner.nickname}'s turn`}
+            </span>
           </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setLogOpen(true)}
+            className="flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer"
+          >
+            {latestEntry?.actorColor && (
+              <span
+                className="h-1.5 w-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: latestEntry.actorColor }}
+              />
+            )}
+            <span className="text-[11px] text-slate-300 truncate">
+              {isLiveGame
+                ? latestEntry && latestEntry.tone !== 'neutral'
+                  ? latestEntry.text
+                  : '● LIVE'
+                : latestEntry
+                  ? latestEntry.text
+                  : 'Match active'}
+            </span>
+          </button>
         )}
 
         <div className="flex items-center gap-0.5 shrink-0">
@@ -436,6 +564,9 @@ export const GameShell: React.FC<GameShellProps> = ({
           ))}
         </div>
       </div>
+
+      {/* Fixed-height (32px) Last Move Callout Bar — zero layout shift */}
+      <LastActionBar />
 
       {isSpectator && (
         <div className="px-3 py-1.5 text-center text-[11px] font-semibold bg-amber-500/15 border-b border-amber-400/30 text-amber-200">

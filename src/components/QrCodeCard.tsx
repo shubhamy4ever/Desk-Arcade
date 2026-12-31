@@ -17,6 +17,13 @@ export const QrCodeCard: React.FC<QrCodeCardProps> = ({
 }) => {
   const [dataUrl, setDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const joinUrl = `http://${selectedIp}:${httpPort}`;
 
@@ -46,7 +53,8 @@ export const QrCodeCard: React.FC<QrCodeCardProps> = ({
     try {
       await navigator.clipboard.writeText(joinUrl);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
     } catch {
       // ignore clipboard errors on non-HTTPS LAN origins
     }

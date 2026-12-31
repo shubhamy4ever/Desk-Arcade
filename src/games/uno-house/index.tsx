@@ -210,6 +210,28 @@ export const unoHousePlugin: GamePlugin<UnoState, UnoPublicView, UnoAction, UnoC
     return { type: 'DRAW' };
   },
   getAutoMove: () => ({ type: 'DRAW' }),
+  getRankings: (s) =>
+    [...s.players].sort((a, b) => a.hand.length - b.hand.length).map((p) => p.id),
+  describeAction: (prev, action, next) => {
+    if (action.type === 'PLAY') {
+      const top = next.discard[next.discard.length - 1];
+      if (!top) return { verb: 'played a card', tone: 'neutral' };
+      const col = top.color === 'wild' ? next.activeColor : top.color;
+      const isSpecial = top.value === '+2' || top.value === '+4' || top.value === 'skip' || top.value === 'reverse';
+      return {
+        verb: `played ${top.value.toUpperCase()} ${col}`,
+        tone: top.value === '+4' || top.value === '+2' ? 'danger' : isSpecial ? 'special' : 'neutral',
+      };
+    }
+    if (action.type === 'DRAW') {
+      const count = prev.pendingDraw > 0 ? prev.pendingDraw : 1;
+      return { verb: `drew ${count} card${count === 1 ? '' : 's'}`, tone: count > 1 ? 'danger' : 'neutral' };
+    }
+    if (action.type === 'CALL_UNO') {
+      return { verb: 'shouted UNO!', tone: 'special' };
+    }
+    return null;
+  },
   renderBoard: UnoBoard,
   renderSettings: UnoSettings,
 };

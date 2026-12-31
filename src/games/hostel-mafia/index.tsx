@@ -91,6 +91,21 @@ export const hostelMafiaPlugin: GamePlugin<MafiaState, ReturnType<typeof project
     }
     return null;
   },
+  describeAction: (prev, action, next) => {
+    if (action.type === 'NIGHT_ACT') {
+      if (prev.phase === 'night' && next.phase === 'day-vote') {
+        return { verb: next.lastBanner || 'Night resolved — daybreak!', tone: next.lastBanner?.includes('eliminated') ? 'danger' : 'good' };
+      }
+      return { verb: 'locked a night action', tone: 'special' };
+    }
+    if (action.type === 'VOTE') {
+      if (prev.phase === 'day-vote' && next.phase !== 'day-vote') {
+        return { verb: next.lastBanner || 'Vote tallied', tone: next.lastBanner?.includes('tied') ? 'special' : 'danger' };
+      }
+      return { verb: 'cast a vote', tone: 'neutral' };
+    }
+    return null;
+  },
   renderBoard: MafiaBoard,
 };
 

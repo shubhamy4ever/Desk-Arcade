@@ -52,6 +52,13 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
     open ? systemLog.getEntries() : []
   );
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
   const showFpsMeter = useGameStore((s) => s.showFpsMeter);
   const setShowFpsMeter = useGameStore((s) => s.setShowFpsMeter);
   const matchEndRef = useRef<HTMLDivElement | null>(null);
@@ -92,7 +99,8 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
       document.body.removeChild(ta);
     }
     setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
   };
 
   const handleClearSystem = () => {

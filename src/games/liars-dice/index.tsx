@@ -188,6 +188,20 @@ export const liarsDicePlugin: GamePlugin<LdState, LdPublicView, LdAction, Record
     s.phase === 'bidding' ? s.players[s.currentTurnIndex]?.id ?? null : null,
   getBotMove: getLdBotMove,
   getAutoMove: getLdBotMove,
+  getRankings: (s) =>
+    [...s.players].sort((a, b) => b.dice.length - a.dice.length).map((p) => p.id),
+  describeAction: (_prev, action, next) => {
+    if (action.type === 'BID') {
+      return { verb: `bid ${action.quantity}× ${action.face}s`, tone: 'special' };
+    }
+    if (action.type === 'LIAR') {
+      return { verb: 'called LIAR!', tone: 'danger' };
+    }
+    if (action.type === 'NEXT_ROUND') {
+      return { verb: `started round ${next.round}`, tone: 'neutral' };
+    }
+    return null;
+  },
   formatLog: (events) => formatLdLog(events),
   renderBoard: LdBoard,
 };

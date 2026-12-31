@@ -284,6 +284,36 @@ export const ludoPlugin: GamePlugin<LudoState, LudoState, LudoAction, LudoConfig
     return movable.length > 0 ? { type: 'MOVE_TOKEN', tokenIndex: movable[0] } : null;
   },
   getAutoMove: (s, id) => ludoPlugin.getBotMove!(s, id),
+  getRankings: (s) =>
+    [...s.players]
+      .sort((a, b) => {
+        const homeA = a.tokens.filter((t) => t === 57).length;
+        const homeB = b.tokens.filter((t) => t === 57).length;
+        const sumA = a.tokens.reduce((acc, t) => acc + Math.max(0, t), 0);
+        const sumB = b.tokens.reduce((acc, t) => acc + Math.max(0, t), 0);
+        return homeB - homeA || sumB - sumA;
+      })
+      .map((p) => p.id),
+  describeAction: (prev, action, next) => {
+    if (action.type === 'ROLL') {
+      const rolled = next.dice ?? prev.dice;
+      return {
+        verb: rolled ? `rolled a ${rolled}${rolled === 6 ? '!' : ''}` : 'rolled the dice',
+        tone: rolled === 6 ? 'special' : 'neutral',
+      };
+    }
+    if (action.type === 'MOVE_TOKEN') {
+      const banner = (next.lastBanner ?? '').toLowerCase();
+      if (banner.includes('home')) {
+        return { verb: `brought token #${action.tokenIndex + 1} HOME!`, tone: 'good' };
+      }
+      if (banner.includes('captured') || banner.includes('sent')) {
+        return { verb: 'captured a rival token!', tone: 'danger' };
+      }
+      return { verb: `moved token #${action.tokenIndex + 1}`, tone: 'neutral' };
+    }
+    return null;
+  },
   renderBoard: LudoBoard,
   renderSettings: LudoSettings,
 };

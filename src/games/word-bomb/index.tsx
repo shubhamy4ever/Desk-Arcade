@@ -112,12 +112,16 @@ const WbBoard: React.FC<GameBoardProps<WordBombState, WordBombAction>> = ({ view
   return (
     <div className="flex flex-1 flex-col gap-3 w-full max-w-md mx-auto px-3 pb-4">
       <div
-        className={`glass-panel rounded-3xl p-5 text-center space-y-2.5 border-2 transition ${
-          urgent
-            ? 'border-rose-400 shadow-[0_0_32px_rgba(244,63,94,0.38)] animate-pulse'
-            : 'border-rose-500/45 shadow-[0_0_24px_rgba(244,63,94,0.16)]'
+        className={`relative glass-panel rounded-3xl p-5 text-center space-y-2.5 border-2 ${
+          urgent ? 'border-rose-400/50' : 'border-rose-500/45'
         }`}
       >
+        {urgent && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -inset-0.5 rounded-3xl border-2 border-rose-400 animate-pulse"
+          />
+        )}
         <div className="flex items-center justify-between text-[11px] uppercase font-bold tracking-widest">
           <span className="text-rose-300">💣 Beat the Fuse</span>
           <span className={`font-mono text-base font-black ${urgent ? 'text-rose-300' : 'text-amber-300'}`}>

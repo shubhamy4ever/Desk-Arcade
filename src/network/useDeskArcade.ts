@@ -805,12 +805,14 @@ export function useDeskArcade() {
       logCount: logs.length,
       chatCount: roomView?.chat.length ?? 0,
       latestLogEntry: logs.length > 0 ? logs[logs.length - 1] : null,
+      lastAction: active?.lastAction ?? null,
     });
   }, [
     status,
     roomView?.activeGame?.turnOwnerId,
     roomView?.activeGame?.turnDeadline,
     roomView?.activeGame?.log,
+    roomView?.activeGame?.lastAction,
     roomView?.players,
     roomView?.chat.length,
   ]);
@@ -1106,11 +1108,12 @@ export function useDeskArcade() {
     });
   }, []);
 
-  const forceSkipTurn = useCallback(() => {
+  const forceSkipTurn = useCallback((afkOnly = false) => {
     if (roleRef.current !== 'host') return;
     applyHostAction({
       type: 'FORCE_SKIP_TURN',
       requesterPlayerId: profileRef.current.playerId,
+      afkOnly,
     });
   }, [applyHostAction]);
 

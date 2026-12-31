@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { GameLogEntry, RoomPlayer } from '../types/protocol';
+import type { GameLogEntry, LastActionSummary, RoomPlayer } from '../types/protocol';
 
 export interface BannerItem {
   id: string;
@@ -8,13 +8,7 @@ export interface BannerItem {
   createdAt: number;
 }
 
-export interface LastActionSnapshot {
-  eventId: number;
-  actorId: string | null;
-  verb: string;
-  detail?: string;
-  tone?: 'neutral' | 'good' | 'danger' | 'special';
-}
+export type LastActionSnapshot = LastActionSummary;
 
 export interface GameUiStoreState {
   connectionStatus: 'idle' | 'connecting' | 'connected' | 'reconnecting';

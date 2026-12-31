@@ -115,7 +115,7 @@ const JengaBoard: React.FC<GameBoardProps<JengaState, JengaAction>> = ({ view, m
                 {([0, 1, 2] as const).map((slot) => {
                   const present = layer.blocks[slot];
                   if (!present) {
-                    return <div key={slot} className="h-5 rounded bg-slate-950/30 border border-dashed border-slate-800/60" />;
+                    return <div key={slot} className="min-h-[34px] sm:min-h-[36px] rounded-md bg-slate-950/30 border border-dashed border-slate-800/60" />;
                   }
                   const risk = isTop ? 100 : blockPullRisk(view.layers, layer.index, slot);
                   const canPull = isMyTurn && !isTop;
@@ -133,7 +133,7 @@ const JengaBoard: React.FC<GameBoardProps<JengaState, JengaAction>> = ({ view, m
                       disabled={!canPull}
                       title={isTop ? 'Top layer locked' : `Estimated risk +${risk}%`}
                       onClick={() => dispatch({ type: 'PULL_BLOCK', layer: layer.index, slot, style: pullStyle })}
-                      className={`h-5 rounded border transition ${blockColor} ${
+                      className={`min-h-[34px] sm:min-h-[36px] rounded-md border transition ${blockColor} ${
                         canPull ? 'hover:brightness-125 active:scale-95 cursor-pointer' : 'cursor-default'
                       }`}
                     />

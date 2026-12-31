@@ -118,15 +118,42 @@ export function reduceUndercover(
 
   const tally: Record<string, number> = {};
   for (const tid of Object.values(votes)) tally[tid] = (tally[tid] || 0) + 1;
-  const outId = Object.entries(tally).sort((a, b) => b[1] - a[1])[0][0];
+  const sorted = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+  // Tie vote results in no elimination so nobody is arbitrarily ejected.
+  if (sorted.length >= 2 && sorted[0][1] === sorted[1][1]) {
+    return {
+      state: {
+        ...state,
+        votes: {},
+        phase: 'clue',
+        clueRound: state.clueRound + 1,
+        lastBanner: 'Vote tied — nobody eliminated! Next clue round.',
+        seq: state.seq + 1,
+      },
+    };
+  }
+
+  const outId = sorted[0][0];
   const players = state.players.map((p) => (p.id === outId ? { ...p, eliminated: true } : p));
   const outPlayer = players.find((p) => p.id === outId)!;
-  const ucAlive = players.some((p) => !p.eliminated && p.role === 'undercover');
-  const winnerId = !ucAlive
-    ? players.find((p) => p.role === 'civilian')?.id ?? null
-    : players.filter((p) => !p.eliminated).length <= 2
-      ? players.find((p) => p.role === 'undercover')?.id ?? null
-      : null;
+  const remaining = players.filter((p) => !p.eliminated);
+  const ucAlive = remaining.some((p) => p.role === 'undercover');
+  const whiteAlive = remaining.some((p) => p.role === 'mr-white');
+  const intrudersAlive = ucAlive || whiteAlive;
+  const civAlive = remaining.some((p) => p.role === 'civilian');
+
+  let winnerId: string | null = null;
+  let endNote = '';
+  if (!intrudersAlive) {
+    winnerId = players.find((p) => p.role === 'civilian')?.id ?? null;
+    endNote = 'Civilians win!';
+  } else if (remaining.length <= 2 || !civAlive) {
+    // Intruders survive to final 2 (or outlast civilians): Undercover takes priority, else Mr. White!
+    const intruderWinner =
+      remaining.find((p) => p.role === 'undercover') ?? remaining.find((p) => p.role === 'mr-white');
+    winnerId = intruderWinner?.id ?? null;
+    endNote = intruderWinner?.role === 'mr-white' ? 'Mr. White wins!' : 'Undercover wins!';
+  }
 
   return {
     state: {
@@ -136,7 +163,7 @@ export function reduceUndercover(
       phase: winnerId ? 'finished' : 'clue',
       clueRound: winnerId ? state.clueRound : state.clueRound + 1,
       lastBanner: winnerId
-        ? `${outPlayer.nickname} was voted out (${outPlayer.role}). ${ucAlive ? 'Undercover wins!' : 'Civilians win!'}`
+        ? `${outPlayer.nickname} was voted out (${outPlayer.role}). ${endNote}`
         : `${outPlayer.nickname} was eliminated (${outPlayer.role}). Next clue round!`,
       winnerId,
       seq: state.seq + 1,

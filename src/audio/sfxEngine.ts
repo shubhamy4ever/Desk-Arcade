@@ -23,6 +23,8 @@ class SfxEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private unlockInstalled = false;
+  private unlockListenersAttached = false;
+  private unlockHandler: (() => void) | null = null;
 
   private getAudioContextCtor(): typeof AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -33,17 +35,40 @@ class SfxEngine {
     );
   }
 
+  private attachUnlockListeners(): void {
+    if (this.unlockListenersAttached || !this.unlockHandler || typeof window === 'undefined') return;
+    this.unlockListenersAttached = true;
+    window.addEventListener('pointerdown', this.unlockHandler, { passive: true, capture: true });
+    window.addEventListener('keydown', this.unlockHandler, { passive: true, capture: true });
+    window.addEventListener('touchend', this.unlockHandler, { passive: true, capture: true });
+  }
+
+  private detachUnlockListeners(): void {
+    if (!this.unlockListenersAttached || !this.unlockHandler || typeof window === 'undefined') return;
+    this.unlockListenersAttached = false;
+    window.removeEventListener('pointerdown', this.unlockHandler, { capture: true });
+    window.removeEventListener('keydown', this.unlockHandler, { capture: true });
+    window.removeEventListener('touchend', this.unlockHandler, { capture: true });
+  }
+
   public installUnlock(): void {
     if (this.unlockInstalled || typeof window === 'undefined') return;
     this.unlockInstalled = true;
 
-    const unlock = () => {
+    this.unlockHandler = () => {
       const ctx = this.ensureContext();
-      if (ctx && ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume()
+          .then(() => {
+            if (ctx.state === 'running') {
+              this.detachUnlockListeners();
+            }
+          })
+          .catch(() => {});
       }
-      // Play a silent 1-sample buffer to satisfy iOS Safari & Android WebView unlock
-      if (ctx && ctx.state === 'running') {
+      // Play a single silent 1-sample buffer to satisfy iOS Safari & Android WebView unlock, then detach!
+      if (ctx.state === 'running') {
         try {
           const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
           const src = ctx.createBufferSource();
@@ -53,12 +78,11 @@ class SfxEngine {
         } catch {
           // ignore
         }
+        this.detachUnlockListeners();
       }
     };
 
-    window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
-    window.addEventListener('keydown', unlock, { passive: true, capture: true });
-    window.addEventListener('touchend', unlock, { passive: true, capture: true });
+    this.attachUnlockListeners();
   }
 
   private ensureContext(): AudioContext | null {
@@ -66,7 +90,15 @@ class SfxEngine {
     if (!Ctx) return null;
     if (!this.ctx) {
       try {
-        this.ctx = new Ctx();
+        const ctx = new Ctx();
+        ctx.onstatechange = () => {
+          if (ctx.state === 'running') {
+            this.detachUnlockListeners();
+          } else if (ctx.state === 'suspended') {
+            this.attachUnlockListeners();
+          }
+        };
+        this.ctx = ctx;
       } catch {
         return null;
       }

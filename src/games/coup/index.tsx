@@ -221,6 +221,57 @@ export const coupPlugin: GamePlugin<CoupState, CoupPublicView, CoupAction, Recor
   getCurrentTurnPlayerId: getCoupCurrentTurnPlayerId,
   getBotMove: getCoupBotMove,
   getAutoMove: getCoupBotMove,
+  getRankings: (s) =>
+    [...s.players]
+      .sort((a, b) => {
+        const aliveA = a.cards.filter((c) => !c.revealed).length;
+        const aliveB = b.cards.filter((c) => !c.revealed).length;
+        return aliveB - aliveA || b.coins - a.coins;
+      })
+      .map((p) => p.id),
+  describeAction: (_prev, action, next) => {
+    switch (action.type) {
+      case 'ACT': {
+        const target = action.targetPlayerId
+          ? next.players.find((p) => p.id === action.targetPlayerId)?.nickname
+          : undefined;
+        const label =
+          action.kind === 'foreign-aid'
+            ? 'claimed Foreign Aid (+2)'
+            : action.kind === 'tax'
+              ? 'claimed Duke — Tax (+3)'
+              : action.kind === 'exchange'
+                ? 'claimed Ambassador — Exchange'
+                : action.kind === 'steal'
+                  ? `steals from ${target ?? 'rival'}`
+                  : action.kind === 'assassinate'
+                    ? `assassinates ${target ?? 'rival'}`
+                    : action.kind === 'coup'
+                      ? `couped ${target ?? 'rival'}!`
+                      : 'took Income (+1)';
+        const tone =
+          action.kind === 'coup' || action.kind === 'assassinate'
+            ? 'danger'
+            : action.kind === 'income'
+              ? 'neutral'
+              : 'special';
+        return { verb: label, tone };
+      }
+      case 'BLOCK':
+        return { verb: `blocked with ${action.role}`, tone: 'special' };
+      case 'CHALLENGE':
+        return {
+          verb: next.lastBanner.includes('CAUGHT') ? 'challenged — CAUGHT!' : 'challenged!',
+          tone: next.lastBanner.includes('CAUGHT') ? 'danger' : 'special',
+        };
+      case 'ALLOW':
+        return { verb: 'allowed action', tone: 'neutral' };
+      case 'LOSE_CARD':
+        return { verb: 'lost an influence card', tone: 'danger' };
+      default:
+        return null;
+    }
+  },
   formatLog: (events) => formatCoupLog(events),
   renderBoard: CoupBoard,
 };

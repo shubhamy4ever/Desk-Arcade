@@ -47,6 +47,36 @@ describe('Wave 6 Hidden Role & Party Engine (#33-#38)', () => {
     expect(res.error).toBeUndefined();
   });
 
+  it('#34 Silent Undercover: keeps match live if Mr. White survives and treats vote ties as no elimination', () => {
+    let s = createInitialUndercoverState(makePlayers(4), { packName: 'Office / Tech', includeMrWhite: true });
+    s = {
+      ...s,
+      phase: 'vote',
+      players: [
+        { ...s.players[0], role: 'civilian', eliminated: false },
+        { ...s.players[1], role: 'civilian', eliminated: false },
+        { ...s.players[2], role: 'undercover', eliminated: false },
+        { ...s.players[3], role: 'mr-white', eliminated: false },
+      ],
+    };
+
+    // Tie vote -> nobody eliminated!
+    let tied = reduceUndercover(s, { type: 'VOTE', targetPlayerId: 'p3' }, 'p1').state;
+    tied = reduceUndercover(tied, { type: 'VOTE', targetPlayerId: 'p3' }, 'p2').state;
+    tied = reduceUndercover(tied, { type: 'VOTE', targetPlayerId: 'p1' }, 'p3').state;
+    tied = reduceUndercover(tied, { type: 'VOTE', targetPlayerId: 'p1' }, 'p4').state;
+    expect(tied.phase).toBe('clue');
+    expect(tied.players.every((p) => !p.eliminated)).toBe(true);
+
+    // Voting out Undercover while Mr. White is alive does NOT end the game!
+    let votedOut = reduceUndercover(s, { type: 'VOTE', targetPlayerId: 'p3' }, 'p1').state;
+    votedOut = reduceUndercover(votedOut, { type: 'VOTE', targetPlayerId: 'p3' }, 'p2').state;
+    votedOut = reduceUndercover(votedOut, { type: 'VOTE', targetPlayerId: 'p3' }, 'p4').state;
+    votedOut = reduceUndercover(votedOut, { type: 'VOTE', targetPlayerId: 'p1' }, 'p3').state;
+    expect(votedOut.phase).toBe('clue');
+    expect(votedOut.winnerId).toBeNull();
+  });
+
   it('#35 Hostel Mafia: hides other players roles and resolves night save', () => {
     let s = createInitialMafiaState(makePlayers(4));
     const mafia = s.players.find((p) => p.role === 'mafia')!;
@@ -63,6 +93,15 @@ describe('Wave 6 Hidden Role & Party Engine (#33-#38)', () => {
     expect(s.players.find((p) => p.id === villager.id)?.alive).toBe(true);
     expect(projectMafia(s, detective.id).detectiveResult).toMatch(/MAFIA/);
     expect(projectMafia(s, villager.id).detectiveResult).toBeNull();
+
+    // Tie vote -> no lynch & detectiveResult cleared for next night!
+    s = reduceMafia(s, { type: 'VOTE', targetPlayerId: mafia.id }, villager.id).state;
+    s = reduceMafia(s, { type: 'VOTE', targetPlayerId: mafia.id }, detective.id).state;
+    s = reduceMafia(s, { type: 'VOTE', targetPlayerId: villager.id }, mafia.id).state;
+    s = reduceMafia(s, { type: 'VOTE', targetPlayerId: villager.id }, doctor.id).state;
+    expect(s.phase).toBe('night');
+    expect(s.players.every((p) => p.alive)).toBe(true);
+    expect(projectMafia(s, detective.id).detectiveResult).toBeNull();
   });
 
   it('#36 Meme Clash: rejects self-votes', () => {

@@ -28,6 +28,11 @@ export interface GameReduceResult<TState> {
   error?: string;
 }
 
+export interface ActionDescription {
+  verb: string;
+  tone?: 'neutral' | 'good' | 'danger' | 'special';
+}
+
 export interface GamePlugin<
   TState = any,
   TPublicView = any,
@@ -67,6 +72,15 @@ export interface GamePlugin<
   /** Legacy alias kept for existing game plugins. */
   getBotMove?: (state: TState, botPlayerId: string) => TAction | null;
   getAutoMove?: (state: TState, playerId: string) => TAction | null;
+  /** Optional crisp action formatter for the in-game Last Move bar. */
+  describeAction?: (
+    prevState: TState,
+    action: TAction,
+    nextState: TState,
+    actorName: string
+  ) => ActionDescription | string | null;
+  /** Optional final player ranking (winner first) for accurate Party Cup scoring. */
+  getRankings?: (state: TState) => string[];
   formatLog?: (events: GameEvent[], state: TState) => GameLogEntry[];
   renderBoard: React.FC<GameBoardProps<TPublicView, TAction>>;
   renderSettings?: React.FC<GameSettingsProps<TConfig>>;

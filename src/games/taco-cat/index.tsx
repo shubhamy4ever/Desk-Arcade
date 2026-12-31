@@ -49,12 +49,18 @@ const TcgBoard: React.FC<GameBoardProps<TcgPublicView, TcgAction>> = ({
       <div className="w-full space-y-2">
         {/* BIG Priority Spoken Callout Banner */}
         <div
-          className={`rounded-3xl border-2 px-4 py-2.5 text-center transition ${
+          className={`relative rounded-3xl border-2 px-4 py-2.5 text-center ${
             isSlap
-              ? 'border-rose-400 bg-rose-500/25 shadow-[0_0_28px_rgba(244,63,94,0.4)] animate-pulse'
+              ? 'border-rose-400/60 bg-rose-500/25'
               : 'border-slate-800 bg-slate-900/80'
           }`}
         >
+          {isSlap && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -inset-0.5 rounded-3xl border-2 border-rose-400 animate-pulse"
+            />
+          )}
           <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
             {isSlap
               ? '🚨 Reflex Call — Hit Space or Tap!'

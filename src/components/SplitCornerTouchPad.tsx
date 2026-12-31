@@ -108,13 +108,12 @@ export const SplitCornerTouchPad: React.FC<SplitCornerTouchPadProps> = ({
             onPointerUp={handlePointerUpOrCancel}
             onPointerCancel={handlePointerUpOrCancel}
             onContextMenu={(e) => e.preventDefault()}
-            className="relative flex flex-col items-center justify-center rounded-2xl border-2 px-3 py-4 font-black transition-transform active:scale-95 disabled:opacity-40 cursor-pointer"
+            className="relative flex flex-col items-center justify-center rounded-2xl border-2 px-3 py-4 font-black transition-transform duration-75 disabled:opacity-40 cursor-pointer"
             style={{
               touchAction: 'none',
               backgroundColor: isHeld ? `${player.color}55` : `${player.color}1F`,
               borderColor: isHeld ? '#FFFFFF' : `${player.color}BB`,
-              boxShadow: isHeld ? `0 0 24px ${player.color}99` : undefined,
-              transform: rotateTop ? 'rotate(180deg)' : undefined,
+              transform: `${rotateTop ? 'rotate(180deg) ' : ''}scale(${isHeld ? 0.95 : 1})`,
             }}
           >
             <span className="text-xl leading-none">{player.emoji}</span>
