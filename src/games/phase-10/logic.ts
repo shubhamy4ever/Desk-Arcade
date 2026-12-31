@@ -733,3 +733,4 @@ export function formatPhase10Log(events: GameEvent[]): GameLogEntry[] {
     timestamp: e.timestamp,
   }));
 }
+

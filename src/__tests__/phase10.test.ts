@@ -127,3 +127,4 @@ describe('Phase 10', () => {
     expect(reducePhase10(s, playAct!, 'p1').error).toBeUndefined();
   });
 });
+

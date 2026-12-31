@@ -366,3 +366,4 @@ export const phase10Plugin: GamePlugin<
   renderBoard: Phase10Board,
   renderSettings: Phase10Settings,
 };
+
