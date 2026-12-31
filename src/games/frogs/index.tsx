@@ -99,8 +99,9 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
         {view.players.map((p, idx) => (
           <div
             key={p.id}
-            className={`rounded-xl border px-2 py-1 text-center ${idx === view.turnIndex && !view.winnerId ? 'bg-slate-800 scale-105' : 'bg-slate-900/70'
-              }`}
+            className={`rounded-xl border px-2 py-1 text-center ${
+              idx === view.turnIndex && !view.winnerId ? 'bg-slate-800 scale-105' : 'bg-slate-900/70'
+            }`}
             style={{ borderColor: idx === view.turnIndex ? p.color : 'rgba(51,65,85,0.7)' }}
           >
             <div className="text-[11px] font-bold truncate" style={{ color: p.color }}>
@@ -228,10 +229,11 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
         onPointerDown={(e) => { e.preventDefault(); startHold(); }}
         onPointerUp={(e) => { e.preventDefault(); releaseLeap(); }}
         onPointerCancel={releaseLeap}
-        className={`w-full rounded-2xl py-5 text-lg font-black select-none touch-none transition active:scale-[0.98] cursor-pointer disabled:opacity-45 ${holding
+        className={`w-full rounded-2xl py-5 text-lg font-black select-none touch-none transition active:scale-[0.98] cursor-pointer disabled:opacity-45 ${
+          holding
             ? 'bg-amber-400 text-slate-950'
             : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
-          }`}
+        }`}
       >
         {!isMyTurn
           ? `Waiting for ${activePlayer?.nickname ?? 'player'}…`
