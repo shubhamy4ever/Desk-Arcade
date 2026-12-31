@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_QUORIDOR_CONFIG,
   QUORIDOR_SIZE,
   canPlaceWall,
   createInitialQuoridorState,
@@ -8,8 +9,36 @@ import {
   getLegalMoves,
   reduceQuoridor,
   type QuoridorAction,
+  type QuoridorConfig,
   type QuoridorState,
 } from './logic';
+
+const QuoridorSettings: React.FC<GameSettingsProps<QuoridorConfig>> = ({
+  config,
+  onChange,
+  disabled,
+}) => (
+  <div className="flex items-center justify-between text-xs">
+    <span className="text-slate-300 font-semibold">Walls / Player (2p)</span>
+    <div className="flex gap-1">
+      {([6, 10, 14] as const).map((w) => (
+        <button
+          key={w}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ wallsPerPlayer: w })}
+          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+            config.wallsPerPlayer === w
+              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+              : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          {w}
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 const QuoridorBoard: React.FC<GameBoardProps<QuoridorState, QuoridorAction>> = ({
   view,
@@ -190,7 +219,7 @@ const QuoridorBoard: React.FC<GameBoardProps<QuoridorState, QuoridorAction>> = (
   );
 };
 
-export const quoridorPlugin: GamePlugin<QuoridorState, QuoridorState, QuoridorAction, Record<string, never>> = {
+export const quoridorPlugin: GamePlugin<QuoridorState, QuoridorState, QuoridorAction, QuoridorConfig> = {
   id: 'quoridor',
   name: 'Quoridor',
   tagline: 'Race across the 9×9 labyrinth while blocking rivals with BFS-checked walls',
@@ -205,8 +234,8 @@ export const quoridorPlugin: GamePlugin<QuoridorState, QuoridorState, QuoridorAc
   maxPlayers: 4,
   icon: '🧱',
   accentColor: '#F59E0B',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialQuoridorState(players),
+  defaultConfig: DEFAULT_QUORIDOR_CONFIG,
+  createInitialState: (players, config) => createInitialQuoridorState(players, config),
   reduce: (s, a, id) => reduceQuoridor(s, a, id),
   projectForPlayer: (s) => s,
   getWinnerId: (s) => s.winnerId,
@@ -229,4 +258,5 @@ export const quoridorPlugin: GamePlugin<QuoridorState, QuoridorState, QuoridorAc
   getAutoMove: (s, id) => quoridorPlugin.getBotMove!(s, id),
   formatLog: formatQuoridorLog,
   renderBoard: QuoridorBoard,
+  renderSettings: QuoridorSettings,
 };

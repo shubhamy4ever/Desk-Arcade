@@ -1,15 +1,57 @@
 import React, { useEffect, useState } from 'react';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_LD_CONFIG,
   createInitialLdState,
   formatLdLog,
   getLdBotMove,
   projectLdForPlayer,
   reduceLd,
   type LdAction,
+  type LdConfig,
   type LdPublicView,
   type LdState,
 } from './logic';
+
+const LdSettings: React.FC<GameSettingsProps<LdConfig>> = ({ config, onChange, disabled }) => (
+  <div className="space-y-2.5 text-xs">
+    <div className="flex items-center justify-between">
+      <span className="text-slate-300 font-semibold">Starting Dice</span>
+      <div className="flex gap-1">
+        {([3, 5, 6] as const).map((n) => (
+          <button
+            key={n}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, startingDice: n })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.startingDice === n
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between">
+      <span className="text-slate-300 font-semibold">Wild 1s</span>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange({ ...config, wildOnes: !config.wildOnes })}
+        className={`rounded-lg border px-3 py-1 font-bold cursor-pointer ${
+          config.wildOnes
+            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+            : 'border-slate-700 text-slate-400'
+        }`}
+      >
+        {config.wildOnes ? 'ON' : 'OFF'}
+      </button>
+    </div>
+  </div>
+);
 
 const DIE_EMOJI: Record<number, string> = { 1: '⚀', 2: '⚁', 3: '⚂', 4: '⚃', 5: '⚄', 6: '⚅' };
 
@@ -164,14 +206,14 @@ const LdBoard: React.FC<GameBoardProps<LdPublicView, LdAction>> = ({ view, myPla
   );
 };
 
-export const liarsDicePlugin: GamePlugin<LdState, LdPublicView, LdAction, Record<string, never>> = {
+export const liarsDicePlugin: GamePlugin<LdState, LdPublicView, LdAction, LdConfig> = {
   id: 'liars-dice',
   name: "Liar's Dice",
-  tagline: 'Secret dice cups, wild 1s & dramatic LIAR! reveals',
+  tagline: 'Secret dice cups, wild 1s toggle & dramatic LIAR! reveals',
   category: 'board',
   playStyle: 'silent',
   rulesSummary: [
-    'Every player secretly rolls 5 dice. 1s count as WILD for any face value (2–6).',
+    'Every player secretly rolls starting dice (3/5/6). Wild 1s can be toggled ON/OFF.',
     'Take turns raising the bid (quantity or face value) or calling LIAR!',
     'Everyone lifts their cup — whoever was wrong loses 1 die! Last with dice wins.',
   ],
@@ -179,8 +221,8 @@ export const liarsDicePlugin: GamePlugin<LdState, LdPublicView, LdAction, Record
   maxPlayers: 6,
   icon: '🎲',
   accentColor: '#FBBF24',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialLdState(players),
+  defaultConfig: DEFAULT_LD_CONFIG,
+  createInitialState: (players, config) => createInitialLdState(players, config),
   reduce: (s, a, id) => reduceLd(s, a, id),
   projectForPlayer: projectLdForPlayer,
   getWinnerId: (s) => s.winnerId,
@@ -204,5 +246,6 @@ export const liarsDicePlugin: GamePlugin<LdState, LdPublicView, LdAction, Record
   },
   formatLog: (events) => formatLdLog(events),
   renderBoard: LdBoard,
+  renderSettings: LdSettings,
 };
 

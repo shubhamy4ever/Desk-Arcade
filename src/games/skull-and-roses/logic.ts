@@ -21,7 +21,14 @@ export interface SkullPlayerInternal {
 
 export type SkullPhase = 'place-first' | 'place-or-bid' | 'bidding' | 'flipping' | 'round-over' | 'finished';
 
+export interface SkullConfig {
+  pointsToWin: 2 | 3;
+}
+
+export const DEFAULT_SKULL_CONFIG: SkullConfig = { pointsToWin: 2 };
+
 export interface SkullState {
+  config?: SkullConfig;
   phase: SkullPhase;
   round: number;
   players: SkullPlayerInternal[];
@@ -97,13 +104,14 @@ function nextActiveBidderIdx(players: SkullPlayerInternal[], passedIds: string[]
 }
 
 function checkWinner(state: SkullState): SkullState {
-  const scored = state.players.find((p) => p.points >= 2);
+  const goal = state.config?.pointsToWin ?? 2;
+  const scored = state.players.find((p) => p.points >= goal);
   if (scored) {
     return {
       ...state,
       phase: 'finished',
       winnerId: scored.id,
-      lastBanner: `🏆 ${scored.nickname} won 2 rounds and claims the Skull & Roses crown!`,
+      lastBanner: `🏆 ${scored.nickname} won ${goal} rounds and claims the Skull & Roses crown!`,
     };
   }
   const alive = state.players.filter((p) => p.isAlive);
@@ -119,7 +127,11 @@ function checkWinner(state: SkullState): SkullState {
   return state;
 }
 
-export function createInitialSkullState(roomPlayers: RoomPlayer[]): SkullState {
+export function createInitialSkullState(
+  roomPlayers: RoomPlayer[],
+  config: Partial<SkullConfig> = DEFAULT_SKULL_CONFIG
+): SkullState {
+  const safe: SkullConfig = { pointsToWin: config?.pointsToWin === 3 ? 3 : 2 };
   const players: SkullPlayerInternal[] = roomPlayers.slice(0, 6).map((rp) => ({
     id: rp.playerId,
     nickname: rp.nickname,
@@ -132,6 +144,7 @@ export function createInitialSkullState(roomPlayers: RoomPlayer[]): SkullState {
   }));
 
   return {
+    config: safe,
     phase: 'place-first',
     round: 1,
     players,

@@ -44,22 +44,55 @@ function computeSlotPositions(count: number): SlotPoint[] {
 }
 
 const SmileySettings: React.FC<GameSettingsProps<SmileyConfig>> = ({ config, onChange, disabled }) => (
-  <div className="flex items-center justify-between text-xs">
-    <span className="text-slate-300">Rounds</span>
-    <div className="flex gap-1">
-      {([3, 5] as const).map((r) => (
-        <button
-          key={r}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange({ rounds: r })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.rounds === r ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-700 text-slate-400'
-          }`}
-        >
-          {r} Rounds
-        </button>
-      ))}
+  <div className="space-y-2.5 text-xs">
+    <div className="flex items-center justify-between">
+      <span className="text-slate-300 font-semibold">Rounds</span>
+      <div className="flex gap-1">
+        {([3, 5] as const).map((r) => (
+          <button
+            key={r}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, rounds: r })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.rounds === r ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {r} Rounds
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between">
+      <span className="text-slate-300 font-semibold">Spin Speed</span>
+      <div className="flex gap-1">
+        {(['normal', 'turbo', 'insane'] as const).map((sp) => (
+          <button
+            key={sp}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, speed: sp })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              config.speed === sp ? 'border-rose-400 bg-rose-500/20 text-rose-200' : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sp}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between">
+      <span className="text-slate-300 font-semibold">Extra Decoy Shells (+2)</span>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange({ ...config, extraShells: !config.extraShells })}
+        className={`rounded-lg border px-3 py-1 font-bold cursor-pointer ${
+          config.extraShells ? 'border-amber-400 bg-amber-500/20 text-amber-200' : 'border-slate-700 text-slate-400'
+        }`}
+      >
+        {config.extraShells ? 'ON' : 'OFF'}
+      </button>
     </div>
   </div>
 );
@@ -113,24 +146,28 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
     lastTickedSwapRef.current = -1;
     sentStartPickRef.current = -1;
 
-    const totalMs = FLIP_INTRO_MS + view.swaps.length * view.swapDurationMs + SETTLE_AFTER_SHUFFLE_MS;
+    const waves = view.swapWaves?.length ? view.swapWaves : view.swaps.map((s) => [s]);
+    const totalMs = FLIP_INTRO_MS + waves.length * view.swapDurationMs + SETTLE_AFTER_SHUFFLE_MS;
     const progressId = setInterval(() => {
       const elapsed = performance.now() - shuffleStartRef.current;
       if (elapsed < FLIP_INTRO_MS) {
         setSwapProgressLabel('Shells closing…');
         return;
       }
-      const swapIdx = Math.floor((elapsed - FLIP_INTRO_MS) / view.swapDurationMs);
-      if (swapIdx < view.swaps.length) {
-        setSwapProgressLabel(`Swap ${swapIdx + 1} / ${view.swaps.length}`);
-        if (swapIdx !== lastTickedSwapRef.current) {
-          lastTickedSwapRef.current = swapIdx;
+      const waveIdx = Math.floor((elapsed - FLIP_INTRO_MS) / view.swapDurationMs);
+      if (waveIdx < waves.length) {
+        const isMulti = waves[waveIdx].length > 1;
+        setSwapProgressLabel(
+          `Wave ${waveIdx + 1}/${waves.length}${isMulti ? ' · DOUBLE SPIN!' : ''}`
+        );
+        if (waveIdx !== lastTickedSwapRef.current) {
+          lastTickedSwapRef.current = waveIdx;
           playSfx('tap');
         }
       } else {
-        setSwapProgressLabel('Locked! Get ready…');
+        setSwapProgressLabel('Locked! Pick now…');
       }
-    }, 60);
+    }, 55);
 
     let pickTimer: ReturnType<typeof setTimeout> | undefined;
     if (isHost) {
@@ -245,23 +282,30 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
           const R = 27;
 
           if (view.phase === 'shuffle') {
+            const waves = view.swapWaves?.length ? view.swapWaves : view.swaps.map((s) => [s]);
             const elapsed = Math.max(0, performance.now() - shuffleStartRef.current);
             const flipT = Math.min(1, elapsed / FLIP_INTRO_MS);
             const swapElapsed = Math.max(0, elapsed - FLIP_INTRO_MS);
-            const completed = Math.min(view.swaps.length, Math.floor(swapElapsed / view.swapDurationMs));
+            const completed = Math.min(waves.length, Math.floor(swapElapsed / view.swapDurationMs));
             const localU =
-              completed < view.swaps.length
+              completed < waves.length
                 ? Math.min(1, (swapElapsed - completed * view.swapDurationMs) / view.swapDurationMs)
                 : 0;
-            // Smooth ease-in-out cubic
             const ease = localU * localU * (3 - 2 * localU);
-            const activeSwap = completed < view.swaps.length ? view.swaps[completed] : null;
+            const activeWave = completed < waves.length ? waves[completed] : [];
             const arcLift = Math.sin(localU * Math.PI);
 
-            // Render every identical opaque shell; animate active pair along smooth opposing arcs!
+            // Map every slot involved in this simultaneous wave (supports 1 or 2 disjoint spinning pairs!)
+            const swapTarget = new Map<number, { toIdx: number; dir: number; liftScale: number }>();
+            activeWave.forEach(([a, b], pairIdx) => {
+              const flipDir = pairIdx % 2 === 0 ? 1 : -1;
+              swapTarget.set(a, { toIdx: b, dir: -1 * flipDir, liftScale: 1.14 });
+              swapTarget.set(b, { toIdx: a, dir: 1 * flipDir, liftScale: 0.94 });
+            });
+
             const drawOrder = Array.from({ length: n }, (_, i) => i).sort((ia, ib) => {
-              const aAct = activeSwap && (ia === activeSwap[0] || ia === activeSwap[1]) ? 1 : 0;
-              const bAct = activeSwap && (ib === activeSwap[0] || ib === activeSwap[1]) ? 1 : 0;
+              const aAct = swapTarget.has(ia) ? 1 : 0;
+              const bAct = swapTarget.has(ib) ? 1 : 0;
               return aAct - bAct;
             });
 
@@ -271,15 +315,14 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
               let scale = 1;
               let glow = false;
 
-              if (activeSwap && (slotIdx === activeSwap[0] || slotIdx === activeSwap[1])) {
-                const isFirst = slotIdx === activeSwap[0];
+              const move = swapTarget.get(slotIdx);
+              if (move) {
                 const from = slots[slotIdx];
-                const to = slots[isFirst ? activeSwap[1] : activeSwap[0]];
-                const dir = isFirst ? -1 : 1;
-                const arcH = Math.abs(from.y - to.y) < 20 ? 44 : 26;
+                const to = slots[move.toIdx];
+                const arcH = Math.abs(from.y - to.y) < 20 ? 46 : 28;
                 x = from.x + (to.x - from.x) * ease;
-                y = from.y + (to.y - from.y) * ease + dir * arcH * arcLift;
-                scale = isFirst ? 1 + 0.14 * arcLift : 1 - 0.06 * arcLift;
+                y = from.y + (to.y - from.y) * ease + move.dir * arcH * arcLift;
+                scale = 1 + (move.liftScale - 1) * arcLift;
                 glow = true;
               }
 
@@ -438,8 +481,8 @@ export const smileysMemoryPlugin: GamePlugin<
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Memorize your coloured smiley for 2.8s before the shells flip closed.',
-    'Keep your eyes locked as shells smoothly arc and swap (7 / 11 / 15+ swaps)!',
+    'Memorize your coloured smiley before the shells flip closed.',
+    'Every round escalates: more shells (up to 10!), MUCH faster speeds, and simultaneous double-pair spinning swaps!',
     'Tap the shell where YOUR smiley landed.',
   ],
   minPlayers: 2,
@@ -454,6 +497,8 @@ export const smileysMemoryPlugin: GamePlugin<
   getBotAction: getSmileyBotAction,
   getBotMove: (s, id) => getSmileyBotAction(s, id, 'normal'),
   getAutoMove: (s, id) => getSmileyAutoAction(s, id),
+  getRankings: (s) =>
+    [...s.players].sort((a, b) => b.score - a.score).map((p) => p.id),
   renderBoard: SmileyBoard,
   renderSettings: SmileySettings,
 };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_SKULL_CONFIG,
   createInitialSkullState,
   formatSkullLog,
   getSkullBotMove,
@@ -8,9 +9,33 @@ import {
   projectSkullForPlayer,
   reduceSkull,
   type SkullAction,
+  type SkullConfig,
   type SkullPublicView,
   type SkullState,
 } from './logic';
+
+const SkullSettings: React.FC<GameSettingsProps<SkullConfig>> = ({ config, onChange, disabled }) => (
+  <div className="flex items-center justify-between text-xs">
+    <span className="text-slate-300 font-semibold">Rounds to Win</span>
+    <div className="flex gap-1">
+      {([2, 3] as const).map((n) => (
+        <button
+          key={n}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ pointsToWin: n })}
+          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+            config.pointsToWin === n
+              ? 'border-rose-400 bg-rose-500/20 text-rose-200'
+              : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          First to {n}
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 const SkullBoard: React.FC<GameBoardProps<SkullPublicView, SkullAction>> = ({
   view,
@@ -205,7 +230,7 @@ export const skullAndRosesPlugin: GamePlugin<
   SkullState,
   SkullPublicView,
   SkullAction,
-  Record<string, never>
+  SkullConfig
 > = {
   id: 'skull-and-roses',
   name: 'Skull & Roses',
@@ -216,14 +241,14 @@ export const skullAndRosesPlugin: GamePlugin<
     'Each player holds 3 Roses and 1 Skull. Everyone starts by placing 1 coaster face-down.',
     'On your turn, place another coaster OR bid how many Roses you can safely flip.',
     'Highest bidder must flip all of their own coasters first, then others until hitting the bid.',
-    'Flip a Skull and lose 1 random disc permanently! First to win 2 rounds wins.',
+    'Flip a Skull and lose 1 random disc permanently! First to 2 (or 3) rounds wins.',
   ],
   minPlayers: 2,
   maxPlayers: 6,
   icon: '🌹',
   accentColor: '#FB7185',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialSkullState(players),
+  defaultConfig: DEFAULT_SKULL_CONFIG,
+  createInitialState: (players, config) => createInitialSkullState(players, config),
   reduce: (s, a, id) => reduceSkull(s, a, id),
   projectForPlayer: projectSkullForPlayer,
   getWinnerId: (s) => s.winnerId,
@@ -257,5 +282,6 @@ export const skullAndRosesPlugin: GamePlugin<
   },
   formatLog: (events) => formatSkullLog(events),
   renderBoard: SkullBoard,
+  renderSettings: SkullSettings,
 };
 

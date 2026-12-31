@@ -1,15 +1,44 @@
 import React, { useMemo } from 'react';
 import { HandFan, SuitBadge, TrickZone } from '../../engines/cards/CardUI';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_CALL_BREAK_CONFIG,
   createInitialCallBreakState,
   getLegalCallBreakCards,
   projectCallBreak,
   reduceCallBreak,
   type CallBreakAction,
+  type CallBreakConfig,
   type CallBreakPublicView,
   type CallBreakState,
 } from './logic';
+
+const CallBreakSettings: React.FC<GameSettingsProps<CallBreakConfig>> = ({
+  config,
+  onChange,
+  disabled,
+}) => (
+  <div className="flex items-center justify-between text-xs">
+    <span className="text-slate-300 font-semibold">Rounds</span>
+    <div className="flex gap-1">
+      {([3, 5] as const).map((r) => (
+        <button
+          key={r}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ rounds: r })}
+          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+            config.rounds === r
+              ? 'border-slate-300 bg-slate-600/30 text-white'
+              : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          {r} Rounds
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 const CallBreakBoard: React.FC<GameBoardProps<CallBreakPublicView, CallBreakAction>> = ({
   view,
@@ -93,24 +122,24 @@ export const callBreakPlugin: GamePlugin<
   CallBreakState,
   CallBreakPublicView,
   CallBreakAction,
-  Record<string, never>
+  CallBreakConfig
 > = {
   id: 'call-break',
   name: 'Call Break',
-  tagline: '4-player Spades trick-taking with 5 rounds of bids & precision scoring',
+  tagline: '4-player Spades trick-taking with custom rounds & precision scoring',
   category: 'cards',
   playStyle: 'silent',
   rulesSummary: [
     '13 cards each; Spades are always trump.',
     'Bid 1–13 tricks before play. Follow suit and beat the highest card when able.',
-    'Meet your bid for bid + 0.1×extra; miss it for −bid. Highest after 5 rounds wins.',
+    'Meet your bid for bid + 0.1×extra; miss it for −bid. Highest after 3 or 5 rounds wins.',
   ],
   minPlayers: 4,
   maxPlayers: 4,
   icon: '♠️',
   accentColor: '#94A3B8',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialCallBreakState(players),
+  defaultConfig: DEFAULT_CALL_BREAK_CONFIG,
+  createInitialState: (players, config) => createInitialCallBreakState(players, config),
   reduce: (s, a, id) => reduceCallBreak(s, a, id),
   projectForPlayer: projectCallBreak,
   getWinnerId: (s) => s.winnerId,
@@ -128,5 +157,6 @@ export const callBreakPlugin: GamePlugin<
   },
   getAutoMove: (s, id) => callBreakPlugin.getBotMove!(s, id),
   renderBoard: CallBreakBoard,
+  renderSettings: CallBreakSettings,
 };
 

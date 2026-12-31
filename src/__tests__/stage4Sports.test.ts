@@ -11,11 +11,12 @@ const PLAYERS: RoomPlayer[] = [
 ];
 
 describe('Stage 4 Sports & Tabletop (#70–#76)', () => {
-  it('registers all unique games including Phase 10 (76 total)', () => {
+  it('registers all unique games including Phase 10 & Shadow Stalk Live (77 total)', () => {
     const ids = GAME_PLUGINS.map((g) => g.id);
-    expect(ids.length).toBe(76);
-    expect(new Set(ids).size).toBe(76);
+    expect(ids.length).toBe(77);
+    expect(new Set(ids).size).toBe(77);
     expect(ids.includes('phase-10')).toBe(true);
+    expect(ids.includes('shadow-stalk-live')).toBe(true);
     expect(ids.includes('dumb-charades')).toBe(false);
   });
 

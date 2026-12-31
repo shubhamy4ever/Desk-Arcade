@@ -33,10 +33,20 @@ export type QuoridorAction =
   | { type: 'MOVE'; r: number; c: number }
   | { type: 'PLACE_WALL'; orientation: 'h' | 'v'; r: number; c: number };
 
-export function createInitialQuoridorState(roomPlayers: RoomPlayer[]): QuoridorState {
+export interface QuoridorConfig {
+  wallsPerPlayer: 6 | 10 | 14;
+}
+
+export const DEFAULT_QUORIDOR_CONFIG: QuoridorConfig = { wallsPerPlayer: 10 };
+
+export function createInitialQuoridorState(
+  roomPlayers: RoomPlayer[],
+  config: Partial<QuoridorConfig> = DEFAULT_QUORIDOR_CONFIG
+): QuoridorState {
   const count = roomPlayers.length === 4 ? 4 : 2;
   const active = roomPlayers.slice(0, count);
-  const wallsEach = count === 4 ? 5 : 10;
+  const baseWalls = config?.wallsPerPlayer === 6 || config?.wallsPerPlayer === 14 ? config.wallsPerPlayer : 10;
+  const wallsEach = count === 4 ? Math.max(3, Math.round(baseWalls / 2)) : baseWalls;
 
   const spawns: Array<{ r: number; c: number; goalEdge: QuoridorPlayer['goalEdge'] }> =
     count === 4

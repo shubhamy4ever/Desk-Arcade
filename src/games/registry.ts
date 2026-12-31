@@ -29,6 +29,7 @@ import { loveLetterPlugin } from './love-letter';
 import { liarsDicePlugin } from './liars-dice';
 import { hideAndSeekPlugin } from './hide-and-seek';
 import { shadowStalkPlugin } from './shadow-stalk';
+import { shadowStalkLivePlugin } from './shadow-stalk-live';
 // Simultaneous Reveal Engine
 import { handCricketPlugin } from './hand-cricket';
 import { elemental3v3Plugin } from './elemental-3v3';
@@ -121,6 +122,7 @@ export const GAME_PLUGINS: GamePlugin[] = [
   liarsDicePlugin,
   hideAndSeekPlugin,
   shadowStalkPlugin,
+  shadowStalkLivePlugin,
   // Simultaneous
   handCricketPlugin,
   elemental3v3Plugin,

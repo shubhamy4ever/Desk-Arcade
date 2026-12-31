@@ -104,10 +104,20 @@ export function getLegalCallBreakCards(state: CallBreakState, player: CallBreakP
   return player.hand;
 }
 
+export interface CallBreakConfig {
+  rounds: 3 | 5;
+}
+
+export const DEFAULT_CALL_BREAK_CONFIG: CallBreakConfig = { rounds: 5 };
+
 export function createInitialCallBreakState(
   roomPlayers: RoomPlayer[],
-  rng: () => number = Math.random
+  rngOrConfig: (() => number) | Partial<CallBreakConfig> = DEFAULT_CALL_BREAK_CONFIG,
+  maybeRng?: () => number
 ): CallBreakState {
+  const rng = typeof rngOrConfig === 'function' ? rngOrConfig : maybeRng ?? Math.random;
+  const raw = typeof rngOrConfig === 'object' ? rngOrConfig : undefined;
+  const maxRounds = raw?.rounds === 3 ? 3 : 5;
   const base: CallBreakPlayerInternal[] = roomPlayers.slice(0, 4).map((p) => ({
     id: p.playerId,
     nickname: p.nickname,
@@ -121,7 +131,7 @@ export function createInitialCallBreakState(
   return {
     phase: 'bidding',
     round: 1,
-    maxRounds: 5,
+    maxRounds,
     players: dealRound(base, rng),
     currentTurnIndex: 0,
     trick: [],

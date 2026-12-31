@@ -1,10 +1,18 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export type SmileySpeed = 'normal' | 'turbo' | 'insane';
+
 export interface SmileyConfig {
   rounds: 3 | 5;
+  speed: SmileySpeed;
+  extraShells: boolean;
 }
 
-export const DEFAULT_SMILEY_CONFIG: SmileyConfig = { rounds: 3 };
+export const DEFAULT_SMILEY_CONFIG: SmileyConfig = {
+  rounds: 3,
+  speed: 'normal',
+  extraShells: false,
+};
 
 export interface SmileyShuffleState {
   config: SmileyConfig;
@@ -17,6 +25,8 @@ export interface SmileyShuffleState {
   /** Final post-shuffle layout (stripped during 'show'/'shuffle'/'pick', revealed in 'reveal'/'finished'). */
   cupOrder: Array<string | null>;
   swaps: Array<[number, number]>;
+  /** Escalating swap waves — Round 3+ runs 2 simultaneous disjoint pairs spinning together! */
+  swapWaves: Array<Array<[number, number]>>;
   swapDurationMs: number;
   phaseStartedAt: number;
   picks: Record<string, number>;
@@ -31,56 +41,92 @@ export type SmileyAction =
   | { type: 'PICK'; slot: number }
   | { type: 'NEXT_ROUND' };
 
-const SWAP_COUNTS = [7, 11, 15, 17, 19];
-const SWAP_DURATIONS = [460, 380, 310, 270, 240];
+// Escalating wave count & base speed per round (R1->R5 gets MUCH faster & adds double swaps!)
+const WAVE_COUNTS = [7, 11, 15, 19, 23];
+const BASE_DURATIONS = [410, 300, 225, 175, 138];
+const SPEED_MULT: Record<SmileySpeed, number> = {
+  normal: 1.0,
+  turbo: 0.78,
+  insane: 0.58,
+};
 
 function setupRound(
   players: SmileyShuffleState['players'],
   round: number,
+  config: SmileyConfig,
   rng: () => number
 ): {
   initialCupOrder: Array<string | null>;
   cupOrder: Array<string | null>;
   swaps: Array<[number, number]>;
+  swapWaves: Array<Array<[number, number]>>;
   swapDurationMs: number;
 } {
-  const numCups = Math.min(8, Math.max(5, players.length + 1 + round));
+  // Grow total shells dramatically as rounds escalate (up to 10 shells!)
+  const extra = config.extraShells ? 2 : 0;
+  const numCups = Math.min(10, Math.max(5, players.length + 1 + round + extra));
   const initialCupOrder: Array<string | null> = Array.from({ length: numCups }, (_, i) =>
     i < players.length ? players[i].id : null
   );
-  // Randomize starting slot placement so player smileys aren't always in slots 1..N
   for (let i = initialCupOrder.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [initialCupOrder[i], initialCupOrder[j]] = [initialCupOrder[j], initialCupOrder[i]];
   }
 
   const cupOrder = [...initialCupOrder];
-  const rIdx = Math.min(SWAP_COUNTS.length - 1, Math.max(0, round - 1));
-  const swapCount = SWAP_COUNTS[rIdx];
-  const swapDurationMs = SWAP_DURATIONS[rIdx];
+  const rIdx = Math.min(WAVE_COUNTS.length - 1, Math.max(0, round - 1));
+  const waveCount = WAVE_COUNTS[rIdx];
+  const swapDurationMs = Math.max(
+    95,
+    Math.round(BASE_DURATIONS[rIdx] * (SPEED_MULT[config.speed] ?? 1))
+  );
+
   const swaps: Array<[number, number]> = [];
-  for (let i = 0; i < swapCount; i++) {
-    const a = Math.floor(rng() * numCups);
-    let b = Math.floor(rng() * numCups);
-    if (b === a) b = (b + 1) % numCups;
-    swaps.push([a, b]);
-    const tmp = cupOrder[a];
-    cupOrder[a] = cupOrder[b];
-    cupOrder[b] = tmp;
+  const swapWaves: Array<Array<[number, number]>> = [];
+  for (let w = 0; w < waveCount; w++) {
+    // Round 2 has occasional double swaps; Round 3+ runs 2 disjoint pairs spinning simultaneously!
+    const wantPairs =
+      round >= 4 && numCups >= 6
+        ? 2
+        : round >= 3 && numCups >= 4 && rng() < 0.75
+          ? 2
+          : round === 2 && numCups >= 4 && rng() < 0.35
+            ? 2
+            : 1;
+    const used = new Set<number>();
+    const wave: Array<[number, number]> = [];
+    for (let k = 0; k < wantPairs; k++) {
+      const avail = Array.from({ length: numCups }, (_, i) => i).filter((i) => !used.has(i));
+      if (avail.length < 2) break;
+      const ai = Math.floor(rng() * avail.length);
+      const a = avail.splice(ai, 1)[0];
+      const bi = Math.floor(rng() * avail.length);
+      const b = avail[bi];
+      used.add(a);
+      used.add(b);
+      wave.push([a, b]);
+      swaps.push([a, b]);
+      const tmp = cupOrder[a];
+      cupOrder[a] = cupOrder[b];
+      cupOrder[b] = tmp;
+    }
+    swapWaves.push(wave);
   }
-  return { initialCupOrder, cupOrder, swaps, swapDurationMs };
+  return { initialCupOrder, cupOrder, swaps, swapWaves, swapDurationMs };
 }
 
 export function createInitialSmileyState(
   roomPlayers: RoomPlayer[],
-  rngOrConfig: (() => number) | SmileyConfig = DEFAULT_SMILEY_CONFIG,
+  rngOrConfig: (() => number) | Partial<SmileyConfig> = DEFAULT_SMILEY_CONFIG,
   maybeRng?: () => number
 ): SmileyShuffleState {
   const rng = typeof rngOrConfig === 'function' ? rngOrConfig : maybeRng ?? Math.random;
-  const config: SmileyConfig =
-    typeof rngOrConfig === 'object' && rngOrConfig?.rounds === 5
-      ? { rounds: 5 }
-      : { rounds: 3 };
+  const raw = typeof rngOrConfig === 'object' ? rngOrConfig : undefined;
+  const config: SmileyConfig = {
+    rounds: raw?.rounds === 5 ? 5 : 3,
+    speed: raw?.speed === 'turbo' || raw?.speed === 'insane' ? raw.speed : 'normal',
+    extraShells: Boolean(raw?.extraShells),
+  };
   const players = roomPlayers.slice(0, 4).map((p) => ({
     id: p.playerId,
     nickname: p.nickname,
@@ -88,7 +134,12 @@ export function createInitialSmileyState(
     emoji: p.emoji,
     score: 0,
   }));
-  const { initialCupOrder, cupOrder, swaps, swapDurationMs } = setupRound(players, 1, rng);
+  const { initialCupOrder, cupOrder, swaps, swapWaves, swapDurationMs } = setupRound(
+    players,
+    1,
+    config,
+    rng
+  );
   return {
     config,
     phase: 'show',
@@ -98,6 +149,7 @@ export function createInitialSmileyState(
     initialCupOrder,
     cupOrder,
     swaps,
+    swapWaves,
     swapDurationMs,
     phaseStartedAt: Date.now(),
     picks: {},
@@ -119,12 +171,16 @@ export function reduceSmiley(
 
   if (action.type === 'START_SHUFFLE') {
     if (state.phase !== 'show') return { state };
+    const doubleCount = state.swapWaves.filter((w) => w.length > 1).length;
     return {
       state: {
         ...state,
         phase: 'shuffle',
         phaseStartedAt: now,
-        lastBanner: `Watch closely — ${state.swaps.length} swaps!`,
+        lastBanner:
+          doubleCount > 0
+            ? `${state.swapWaves.length} FAST waves (${doubleCount}× DOUBLE spin)!`
+            : `Watch closely — ${state.swaps.length} swaps!`,
         seq: state.seq + 1,
       },
     };
@@ -144,7 +200,12 @@ export function reduceSmiley(
   if (action.type === 'NEXT_ROUND') {
     if (state.phase !== 'reveal') return { state };
     const nextRound = state.round + 1;
-    const { initialCupOrder, cupOrder, swaps, swapDurationMs } = setupRound(state.players, nextRound, rng);
+    const { initialCupOrder, cupOrder, swaps, swapWaves, swapDurationMs } = setupRound(
+      state.players,
+      nextRound,
+      state.config,
+      rng
+    );
     return {
       state: {
         ...state,
@@ -153,10 +214,11 @@ export function reduceSmiley(
         initialCupOrder,
         cupOrder,
         swaps,
+        swapWaves,
         swapDurationMs,
         phaseStartedAt: now,
         picks: {},
-        lastBanner: `Round ${nextRound} — MEMORIZE YOUR SMILEY!`,
+        lastBanner: `Round ${nextRound} — ${cupOrder.length} shells! FASTER!`,
         seq: state.seq + 1,
       },
     };
@@ -187,17 +249,13 @@ export function reduceSmiley(
       picks,
       phase: done ? 'finished' : 'reveal',
       phaseStartedAt: now,
-      lastBanner: done ? 'Final shells revealed!' : 'Shells flipped — check who tracked accurately!',
+      lastBanner: done ? 'Final shells revealed!' : 'Shells flipped — next round spins FASTER!',
       winnerId,
       seq: state.seq + 1,
     },
   };
 }
 
-/**
- * Bots ONLY pick during 'pick' phase — NEVER skip 'show' or 'shuffle' animations!
- * (Phase pacing is driven strictly by SmileyBoard's animation clock.)
- */
 export function getSmileyBotAction(
   state: SmileyShuffleState,
   botId: string,
@@ -216,7 +274,6 @@ export function getSmileyBotAction(
   return null;
 }
 
-/** Fallback auto-advance helper for tests/watchdog only (never called by Host live scheduler). */
 export function getSmileyAutoAction(
   state: SmileyShuffleState,
   botId: string
@@ -228,10 +285,6 @@ export function getSmileyAutoAction(
 }
 
 export function projectSmiley(state: SmileyShuffleState): SmileyShuffleState {
-  // SECURITY:
-  // - 'show': expose ONLY initialCupOrder so players memorize true starting positions; mask final cupOrder.
-  // - 'shuffle' & 'pick': completely mask BOTH arrays (client animates swaps identically without knowing owners!).
-  // - 'reveal' & 'finished': expose final cupOrder.
   if (state.phase === 'show') {
     return {
       ...state,

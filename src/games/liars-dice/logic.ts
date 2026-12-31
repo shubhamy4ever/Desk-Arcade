@@ -14,7 +14,18 @@ export interface LdBid {
   face: 2 | 3 | 4 | 5 | 6;
 }
 
+export interface LdConfig {
+  startingDice: 3 | 5 | 6;
+  wildOnes: boolean;
+}
+
+export const DEFAULT_LD_CONFIG: LdConfig = {
+  startingDice: 5,
+  wildOnes: true,
+};
+
 export interface LdState {
+  config?: LdConfig;
   phase: 'bidding' | 'reveal' | 'finished';
   round: number;
   players: LdPlayerInternal[];
@@ -75,15 +86,26 @@ function nextAliveIdx(players: LdPlayerInternal[], from: number): number {
   return from;
 }
 
-export function createInitialLdState(roomPlayers: RoomPlayer[], rng: () => number = Math.random): LdState {
+export function createInitialLdState(
+  roomPlayers: RoomPlayer[],
+  rngOrConfig: (() => number) | Partial<LdConfig> = DEFAULT_LD_CONFIG,
+  maybeRng?: () => number
+): LdState {
+  const rng = typeof rngOrConfig === 'function' ? rngOrConfig : maybeRng ?? Math.random;
+  const raw = typeof rngOrConfig === 'object' ? rngOrConfig : undefined;
+  const config: LdConfig = {
+    startingDice: raw?.startingDice === 3 || raw?.startingDice === 6 ? raw.startingDice : 5,
+    wildOnes: raw?.wildOnes !== false,
+  };
   const players: LdPlayerInternal[] = roomPlayers.slice(0, 6).map((rp) => ({
     id: rp.playerId,
     nickname: rp.nickname,
     color: rp.color,
     emoji: rp.emoji,
-    dice: rollDice(5, rng),
+    dice: rollDice(config.startingDice, rng),
   }));
   return {
+    config,
     phase: 'bidding',
     round: 1,
     players,
@@ -164,9 +186,10 @@ export function reduceLd(
     const bid = state.currentBid;
     const allDice: Record<string, number[]> = {};
     let totalMatches = 0;
+    const wildOnes = state.config?.wildOnes !== false;
     for (const p of state.players) {
       allDice[p.id] = p.dice;
-      totalMatches += p.dice.filter((d) => d === bid.face || d === 1).length;
+      totalMatches += p.dice.filter((d) => d === bid.face || (wildOnes && d === 1)).length;
     }
     const bidSucceeded = totalMatches >= bid.quantity;
     const loserId = bidSucceeded ? current.id : bid.playerId;
