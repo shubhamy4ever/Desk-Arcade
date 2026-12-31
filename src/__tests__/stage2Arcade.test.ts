@@ -17,13 +17,13 @@ describe('Stage 2 Arcade Expansion (#56–#67)', () => {
     expect(GAME_PLUGINS.length).toBeGreaterThanOrEqual(67);
   });
 
-  it('crocodile-chomp hides trapTooth in projection and snaps on hit', () => {
-    const state = createInitialCrocState(PLAYERS, { teethCount: 12 }, () => 0.25); // trapTooth = 3
+  it('crocodile-chomp hides trapIndex in projection and snaps on hit', () => {
+    const state = createInitialCrocState(PLAYERS, undefined, () => 0.25); // trapIndex = 3
     const view = projectCroc(state) as Record<string, unknown>;
-    expect('trapTooth' in view).toBe(false);
+    expect('trapIndex' in view).toBe(false);
     const res = reduceCroc(state, { type: 'PRESS_TOOTH', index: 3 }, 'p1', () => 0.5);
     expect(res.state.lastSnapped).toBe(true);
-    expect(res.state.players[0].lives).toBe(1);
+    expect(res.state.players[0].lives).toBe(2);
   });
 
   it('silent-timer hides opponent stops during counting and scores closest on reveal', () => {
@@ -38,9 +38,10 @@ describe('Stage 2 Arcade Expansion (#56–#67)', () => {
 
   it('squares-area hides area percentages until reveal', () => {
     let s = createInitialSquaresState(PLAYERS, { rounds: 5 }, () => 0.3);
-    expect(projectSquaresArea(s).layout.areas).toBeNull();
+    expect(projectSquaresArea(s, 'p1').layout.areas).toBeNull();
     s = reduceSquaresArea(s, { type: 'PICK', index: s.layout.largestIndex }, 'p1').state;
-    expect(s.players[0].score).toBe(3);
+    s = reduceSquaresArea(s, { type: 'PICK', index: (s.layout.largestIndex + 1) % 4 }, 'p2').state;
+    expect(s.players[0].score).toBe(2);
   });
 
   it('smileys-memory masks cup owners during shuffle and pick', () => {
@@ -51,9 +52,9 @@ describe('Stage 2 Arcade Expansion (#56–#67)', () => {
   });
 
   it('sushi-stack rewards perfect center drop', () => {
-    const s = createInitialSushiState(PLAYERS, { targetHeight: 8 });
-    const next = reduceSushiStack(s, { type: 'DROP', clawOffset: 0 }, 'p1').state;
-    expect(next.lastPerfect).toBe(true);
-    expect(next.players[0].stack.length).toBe(2);
+    const s = createInitialSushiState(PLAYERS, { mode: 'timer-45' });
+    const next = reduceSushiStack(s, { type: 'DROP', craneX: 0 }, 'p1').state;
+    expect(next.lanes[0].perfectStreak).toBe(1);
+    expect(next.lanes[0].stack.length).toBe(2);
   });
 });

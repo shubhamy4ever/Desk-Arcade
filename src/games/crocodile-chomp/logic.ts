@@ -1,17 +1,11 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
-export interface CrocConfig {
-  teethCount: 12 | 16;
-}
-
-export const DEFAULT_CROC_CONFIG: CrocConfig = { teethCount: 12 };
-
 export interface CrocState {
-  config: CrocConfig;
+  teethCount: number;
   players: Array<{ id: string; nickname: string; color: string; emoji: string; lives: number; eliminated: boolean }>;
   turnIndex: number;
   pressedTeeth: number[];
-  trapTooth: number; // NEVER leaked in projectForPlayer!
+  trapIndex: number; // NEVER leaked in projectForPlayer!
   lastSnapped: boolean;
   lastBanner: string;
   winnerId: string | null;
@@ -20,31 +14,30 @@ export interface CrocState {
 
 export type CrocAction = { type: 'PRESS_TOOTH'; index: number };
 
-function pickTrap(count: number, rng: () => number): number {
-  return Math.floor(rng() * count);
-}
+const TEETH_COUNT = 12;
 
 export function createInitialCrocState(
   roomPlayers: RoomPlayer[],
-  config: CrocConfig = DEFAULT_CROC_CONFIG,
+  _config?: unknown,
   rng: () => number = Math.random
 ): CrocState {
-  const safe = { ...DEFAULT_CROC_CONFIG, ...config };
+  const players = roomPlayers.slice(0, 8).map((p) => ({
+    id: p.playerId,
+    nickname: p.nickname,
+    color: p.color,
+    emoji: p.emoji,
+    lives: roomPlayers.length === 2 ? 3 : 1,
+    eliminated: false,
+  }));
+  const startIdx = Math.floor(rng() * players.length);
   return {
-    config: safe,
-    players: roomPlayers.map((p) => ({
-      id: p.playerId,
-      nickname: p.nickname,
-      color: p.color,
-      emoji: p.emoji,
-      lives: 2,
-      eliminated: false,
-    })),
-    turnIndex: 0,
+    teethCount: TEETH_COUNT,
+    players,
+    turnIndex: startIdx,
     pressedTeeth: [],
-    trapTooth: pickTrap(safe.teethCount, rng),
+    trapIndex: Math.floor(rng() * TEETH_COUNT),
     lastSnapped: false,
-    lastBanner: 'Tap a tooth carefully — one of them snaps the jaws!',
+    lastBanner: `${players[startIdx]?.nickname ?? 'Player'} starts — pick any upright white tooth!`,
     winnerId: null,
     seq: 0,
   };
@@ -67,10 +60,10 @@ export function reduceCroc(
   if (state.winnerId) return { state, error: 'Match finished.' };
   const current = state.players[state.turnIndex];
   if (!current || current.id !== senderPlayerId) return { state, error: 'Wait for your turn!' };
-  if (action.index < 0 || action.index >= state.config.teethCount) return { state, error: 'Invalid tooth.' };
+  if (action.index < 0 || action.index >= state.teethCount) return { state, error: 'Invalid tooth.' };
   if (state.pressedTeeth.includes(action.index)) return { state, error: 'Tooth already pressed.' };
 
-  if (action.index === state.trapTooth) {
+  if (action.index === state.trapIndex) {
     const players = state.players.map((p) =>
       p.id === senderPlayerId
         ? { ...p, lives: p.lives - 1, eliminated: p.lives - 1 <= 0 }
@@ -84,25 +77,28 @@ export function reduceCroc(
         ...state,
         players,
         pressedTeeth: winnerId ? [...state.pressedTeeth, action.index] : [],
-        trapTooth: winnerId ? state.trapTooth : pickTrap(state.config.teethCount, rng),
+        trapIndex: winnerId ? state.trapIndex : Math.floor(rng() * state.teethCount),
         turnIndex: winnerId ? state.turnIndex : nextAlive(players, state.turnIndex),
         lastSnapped: true,
         lastBanner: winnerId
-          ? `🐊 CHOMP! ${victim.nickname} got snapped! ${alive[0].nickname} wins!`
-          : `🐊 CHOMP! ${victim.nickname} lost a life (${victim.lives} left) — jaws reset!`,
+          ? `🐊 CHOMP! ${victim.nickname} got snapped — ${alive[0].nickname} wins!`
+          : victim.eliminated
+            ? `🐊 CHOMP! ${victim.nickname} is OUT — fresh jaw reset!`
+            : `🐊 CHOMP! ${victim.nickname} lost a life (${victim.lives} left) — jaw reset!`,
         winnerId,
         seq: state.seq + 1,
       },
     };
   }
 
+  const nextIdx = nextAlive(state.players, state.turnIndex);
   return {
     state: {
       ...state,
       pressedTeeth: [...state.pressedTeeth, action.index],
-      turnIndex: nextAlive(state.players, state.turnIndex),
+      turnIndex: nextIdx,
       lastSnapped: false,
-      lastBanner: `✅ Click! Safe tooth #${action.index + 1} pressed by ${current.nickname}.`,
+      lastBanner: `Clack! Safe tooth — Croc turns to ${state.players[nextIdx]?.nickname}!`,
       seq: state.seq + 1,
     },
   };
@@ -114,17 +110,18 @@ export function getCrocBotAction(
   _difficulty: BotDifficulty = 'normal'
 ): CrocAction | null {
   if (state.winnerId || state.players[state.turnIndex]?.id !== botId) return null;
-  const open = Array.from({ length: state.config.teethCount }, (_, i) => i).filter(
+  const open = Array.from({ length: state.teethCount }, (_, i) => i).filter(
     (i) => !state.pressedTeeth.includes(i)
   );
   if (open.length === 0) return null;
+  // Never cheats — always random upright tooth!
   return { type: 'PRESS_TOOTH', index: open[Math.floor(Math.random() * open.length)] };
 }
 
 export function projectCroc(state: CrocState) {
-  // SECURITY: NEVER expose trapTooth until game ends!
+  // SECURITY: NEVER send trapIndex!
   return {
-    config: state.config,
+    teethCount: state.teethCount,
     players: state.players,
     turnIndex: state.turnIndex,
     pressedTeeth: state.pressedTeeth,
@@ -134,4 +131,3 @@ export function projectCroc(state: CrocState) {
     seq: state.seq,
   };
 }
-

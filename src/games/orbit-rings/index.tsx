@@ -14,31 +14,42 @@ import {
 const OrbitBoard: React.FC<GameBoardProps<OrbitState, OrbitAction>> = ({
   view,
   myPlayerId,
+  isHost,
   dispatch,
 }) => {
-  const angleRef = useRef(0);
-  const particlesRef = useRef(new ParticleSystem(120, 12));
-  const lastSeqRef = useRef(view.seq);
-  const me = view.players.find((p) => p.id === myPlayerId) || view.players[0];
+  const particlesRef = useRef(new ParticleSystem(160, 16));
+  const lastSeqRef = useRef(0);
+  const smoothAnglesRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
-    if (view.seq !== lastSeqRef.current) {
-      lastSeqRef.current = view.seq;
-      if (view.lastHit) {
-        playSfx('score');
-        particlesRef.current.spawnShockwave(160, 135, me?.color || '#22D3EE', 100);
-        particlesRef.current.spawnText(160, 125, 'HIT!', '#22D3EE', 1.15);
-      } else {
-        playSfx('error');
-        particlesRef.current.spawnText(160, 125, 'MISS', '#FB7185', 1.0);
-      }
+    if (!isHost || view.winnerId) return;
+    const id = setInterval(() => dispatch({ type: 'TICK_SIM', dtMs: 33 }), 33);
+    return () => clearInterval(id);
+  }, [isHost, view.winnerId, dispatch]);
+
+  useEffect(() => {
+    const ev = view.lastEvent;
+    if (!ev || ev.seq === lastSeqRef.current) return;
+    lastSeqRef.current = ev.seq;
+    const pIdx = view.players.findIndex((p) => p.id === ev.playerId);
+    const cols = view.players.length <= 2 ? 2 : 2;
+    const x = ((pIdx % cols) + 0.5) * (360 / cols);
+    const y = view.players.length <= 2 ? 150 : Math.floor(pIdx / 2) * 150 + 75;
+    if (ev.hit) {
+      playSfx('score');
+      particlesRef.current.spawnShockwave(x, y, view.players[pIdx]?.color || '#22D3EE', 70);
+      particlesRef.current.spawnText(x, y - 10, `+${ev.gained}`, '#FACC15', 1.15);
+    } else {
+      playSfx('error');
+      particlesRef.current.spawnText(x, y - 10, 'MISS', '#FB7185', 1.0);
     }
-  }, [view.seq, view.lastHit, me?.color]);
+  }, [view.lastEvent, view.players]);
 
   const handleStrike = useCallback(() => {
     if (view.winnerId) return;
-    dispatch({ type: 'STRIKE', orbAngle: angleRef.current });
-  }, [view.winnerId, dispatch]);
+    const me = view.players.find((p) => p.id === myPlayerId);
+    dispatch({ type: 'STRIKE', orbAngle: me?.orbAngle });
+  }, [view.winnerId, view.players, myPlayerId, dispatch]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -51,78 +62,73 @@ const OrbitBoard: React.FC<GameBoardProps<OrbitState, OrbitAction>> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [handleStrike]);
 
-  return (
-    <div className="flex-1 flex flex-col items-center gap-3 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
-        {view.players.map((p) => (
-          <div
-            key={p.id}
-            className="rounded-xl border px-2 py-1.5 text-center bg-slate-900/70"
-            style={{ borderColor: p.id === myPlayerId ? p.color : 'rgba(51,65,85,0.7)' }}
-          >
-            <div className="text-[11px] font-bold truncate" style={{ color: p.color }}>
-              {p.emoji} {p.nickname}
-            </div>
-            <div className="text-xs font-mono font-black text-white">
-              {p.score}/{view.targetScore} (×{p.streak})
-            </div>
-          </div>
-        ))}
-      </div>
+  const secsLeft = Math.max(0, Math.ceil((view.timeLimitMs - view.simTimeMs) / 1000));
 
-      <div className="w-full rounded-2xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-center text-xs font-bold text-cyan-100">
-        {view.lastBanner}
+  return (
+    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
+      <div className="w-full flex items-center justify-between text-xs font-bold">
+        <span className="rounded-xl border border-cyan-400/40 bg-cyan-500/10 px-2.5 py-1 text-cyan-200 font-mono">
+          ⏱ {secsLeft}s
+        </span>
+        <span className="text-slate-300">Tap when white orb crosses your arc!</span>
       </div>
 
       <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={270}
-        className="w-full rounded-3xl border border-slate-700/80 bg-[#0F141D]"
-        style={{ aspectRatio: '320 / 270' }}
+        logicalWidth={360}
+        logicalHeight={300}
+        className="w-full rounded-3xl border border-slate-700/80 bg-[#0D111A]"
+        style={{ aspectRatio: '360 / 300' }}
         onClick={handleStrike}
         onFrame={({ ctx, width, height, dt }) => {
-          const speed = (2.2 + ((me?.streak ?? 1) - 1) * 0.55) * (me?.dir ?? 1);
-          angleRef.current = (angleRef.current + speed * dt) % (Math.PI * 2);
-
           ctx.clearRect(0, 0, width, height);
-          const cx = width / 2;
-          const cy = height / 2;
-          const r = 88;
+          const n = view.players.length;
+          view.players.forEach((p, idx) => {
+            const cols = 2;
+            const rows = n <= 2 ? 1 : 2;
+            const cellW = width / cols;
+            const cellH = height / rows;
+            const cx = (idx % cols) * cellW + cellW / 2;
+            const cy = Math.floor(idx / cols) * cellH + cellH / 2;
+            const r = Math.min(cellW, cellH) * 0.36;
 
-          // Base Ring
-          ctx.strokeStyle = 'rgba(71,85,105,0.45)';
-          ctx.lineWidth = 14;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.stroke();
+            const prev = smoothAnglesRef.current[p.id] ?? p.orbAngle;
+            smoothAnglesRef.current[p.id] = p.orbAngle;
+            void prev;
 
-          // Target Arc
-          if (me) {
-            ctx.strokeStyle = me.color;
-            ctx.lineWidth = 16;
-            ctx.lineCap = 'round';
+            const locked = view.simTimeMs < p.lockoutUntilMs;
+            // Ring Base
+            ctx.strokeStyle = locked ? 'rgba(244,63,94,0.4)' : 'rgba(71,85,105,0.45)';
+            ctx.lineWidth = 10;
             ctx.beginPath();
-            ctx.arc(cx, cy, r, me.targetAngle - me.arcSpan / 2, me.targetAngle + me.arcSpan / 2);
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
             ctx.stroke();
 
-            // Center Streak Counter
+            // Target Arc
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = 12;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, p.targetAngle - p.arcSpan / 2, p.targetAngle + p.arcSpan / 2);
+            ctx.stroke();
+
+            // Orbiting white orb
+            const ox = cx + Math.cos(p.orbAngle) * r;
+            const oy = cy + Math.sin(p.orbAngle) * r;
             ctx.fillStyle = '#FFFFFF';
-            ctx.font = '900 32px ui-monospace, monospace';
+            ctx.beginPath();
+            ctx.arc(ox, oy, 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Center Streak & Score
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '900 18px ui-monospace, monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(`×${me.streak}`, cx, cy - 8);
-            ctx.fillStyle = '#94A3B8';
-            ctx.font = '700 12px ui-sans-serif, system-ui';
-            ctx.fillText(`${me.score}/${view.targetScore}`, cx, cy + 20);
-          }
-
-          // Orbiting White Orb
-          const ox = cx + Math.cos(angleRef.current) * r;
-          const oy = cy + Math.sin(angleRef.current) * r;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(ox, oy, 11, 0, Math.PI * 2);
-          ctx.fill();
+            ctx.fillText(`×${p.streak}`, cx, cy - 7);
+            ctx.fillStyle = p.color;
+            ctx.font = '800 11px ui-sans-serif, system-ui';
+            ctx.fillText(`${p.score} pt`, cx, cy + 12);
+          });
 
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
@@ -148,17 +154,17 @@ export const orbitRingsPlugin: GamePlugin<
   Record<string, never>
 > = {
   id: 'orbit-rings',
-  name: 'Orbit Rings',
-  tagline: 'Hit the glowing arc on beat to build escalating ×5 streaks!',
+  name: 'Rings',
+  tagline: '40s neon timing duel — hit arcs to build ×5 streaks & reverse spin!',
   category: 'arcade',
   playStyle: 'silent',
   avgMinutes: 1,
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Tap STRIKE (or Space) when the spinning white orb enters the glowing target arc.',
-    'Each hit boosts your streak (×1 → ×5), speeds up the orb, shrinks the arc, and flips direction!',
-    'First to 18 points wins.',
+    'Tap when your white orb crosses the bright target arc.',
+    'Hits score ×1..×5, reverse orbit direction, speed up & narrow the arc (58° → 32°).',
+    'Miss resets streak to ×1 with a brief 0.35s lockout. Highest at 40s wins!',
   ],
   minPlayers: 2,
   maxPlayers: 4,
@@ -173,4 +179,3 @@ export const orbitRingsPlugin: GamePlugin<
   getBotMove: (s, id) => getOrbitBotAction(s, id, 'normal'),
   renderBoard: OrbitBoard,
 };
-

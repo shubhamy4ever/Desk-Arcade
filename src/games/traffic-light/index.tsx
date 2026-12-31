@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
 import type { GameBoardProps, GamePlugin } from '../types';
 import {
@@ -16,89 +16,147 @@ const TrafficBoard: React.FC<GameBoardProps<TrafficLightState, TrafficLightActio
   isHost,
   dispatch,
 }) => {
-  useEffect(() => {
-    if (!isHost || view.winnerId) return;
-    const delay =
-      view.signal === 'green'
-        ? 1800 + Math.random() * 1400
-        : view.signal === 'yellow'
-          ? 700
-          : 1500 + Math.random() * 1100;
-    const t = setTimeout(() => dispatch({ type: 'CYCLE_SIGNAL' }), delay);
-    return () => clearTimeout(t);
-  }, [isHost, view.signal, view.winnerId, view.phaseChangedAt, dispatch]);
+  const me = view.players.find((p) => p.id === myPlayerId);
 
-  const handleSprint = useCallback(() => {
-    if (view.winnerId) return;
-    if (view.signal === 'red') playSfx('buzzer');
-    else playSfx('tap');
-    dispatch({ type: 'STEP' });
-  }, [view.winnerId, view.signal, dispatch]);
+  // Host drives F1 5-lamp sequence & random tension hold
+  useEffect(() => {
+    if (!isHost || view.phase === 'finished') return;
+    if (view.phase === 'ready') {
+      const t = setTimeout(() => dispatch({ type: 'START_COUNTDOWN' }), 8000);
+      return () => clearTimeout(t);
+    }
+    if (view.phase === 'lamps') {
+      playSfx('countdown');
+      const t = setTimeout(() => dispatch({ type: 'ADVANCE_LAMP' }), 650);
+      return () => clearTimeout(t);
+    }
+    if (view.phase === 'hold') {
+      const t = setTimeout(() => {
+        playSfx('score');
+        dispatch({ type: 'LIGHTS_OUT' });
+      }, view.holdDurationMs);
+      return () => clearTimeout(t);
+    }
+  }, [isHost, view.phase, view.litLamps, view.holdDurationMs, dispatch]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
-        handleSprint();
+        if (view.phase === 'ready') dispatch({ type: 'HOLD_DOWN' });
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [handleSprint]);
-
-  const signalStyle =
-    view.signal === 'green'
-      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 shadow-[0_0_32px_rgba(16,185,129,0.35)]'
-      : view.signal === 'yellow'
-        ? 'border-amber-400 bg-amber-500/20 text-amber-200 shadow-[0_0_28px_rgba(251,191,36,0.3)]'
-        : 'border-rose-500 bg-rose-500/25 text-rose-100 shadow-[0_0_36px_rgba(244,63,94,0.45)] animate-pulse';
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (view.phase === 'lamps' || view.phase === 'hold' || view.phase === 'go') {
+          dispatch({ type: 'RELEASE' });
+        } else if (view.phase === 'reveal' && isHost) {
+          dispatch({ type: 'NEXT_ROUND' });
+        }
+      }
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, [view.phase, isHost, dispatch]);
 
   return (
     <div className="flex-1 flex flex-col items-center gap-3 px-3 pb-4 w-full max-w-lg mx-auto">
-      {/* Big Traffic Signal */}
-      <div className={`w-full rounded-3xl border-2 py-4 px-4 text-center transition ${signalStyle}`}>
-        <div className="text-3xl font-black tracking-wider">
-          {view.signal === 'green' ? '🟢 GREEN' : view.signal === 'yellow' ? '🟡 YELLOW' : '🔴 RED — FREEZE!'}
+      <div className="flex flex-wrap gap-1.5 justify-center w-full">
+        {view.players.map((p) => (
+          <div
+            key={p.id}
+            className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold ${
+              p.failed
+                ? 'border-rose-500/70 bg-rose-500/15 text-rose-200'
+                : p.reactionMs !== null
+                  ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200'
+                  : p.holding
+                    ? 'border-amber-400 bg-amber-500/15 text-amber-200'
+                    : 'border-slate-800 bg-slate-900/70 text-slate-300'
+            }`}
+          >
+            {p.emoji} {p.nickname} ({p.score}pt){' '}
+            {p.failed ? '✗' : p.reactionMs !== null ? `${p.reactionMs}ms` : p.holding ? 'HOLD' : ''}
+          </div>
+        ))}
+      </div>
+
+      {/* 5-Lamp Formula 1 Gantry */}
+      <div className="w-full glass-panel rounded-3xl p-5 border-2 border-slate-700 text-center space-y-3">
+        <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
+          Round {view.round}/{view.maxRounds} · F1 Starting Gantry
         </div>
-        <div className="text-xs font-semibold opacity-90 mt-1">{view.lastBanner}</div>
+        <div className="flex items-center justify-center gap-3 py-2">
+          {[1, 2, 3, 4, 5].map((n) => {
+            const lit = n <= view.litLamps;
+            return (
+              <div
+                key={n}
+                className={`h-12 w-12 rounded-full border-4 transition-all ${
+                  lit
+                    ? 'bg-rose-500 border-rose-200 shadow-[0_0_28px_rgba(244,63,94,0.85)]'
+                    : view.phase === 'go'
+                      ? 'bg-emerald-400/20 border-emerald-400'
+                      : 'bg-slate-950 border-slate-800'
+                }`}
+              />
+            );
+          })}
+        </div>
+        <div className="text-xs font-black text-amber-200">{view.lastBanner}</div>
       </div>
 
-      {/* Neon Track Lanes */}
-      <div className="w-full glass-panel rounded-3xl p-3 space-y-2.5">
-        {view.players.map((p) => {
-          const pct = Math.min(100, (p.pos / view.finishPos) * 100);
-          return (
-            <div key={p.id} className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-bold">
-                <span style={{ color: p.color }}>
-                  {p.emoji} {p.nickname} {p.id === myPlayerId ? '(You)' : ''}
-                </span>
-                <span className="font-mono text-slate-300">{Math.round(pct)}%</span>
-              </div>
-              <div className="relative h-6 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-150"
-                  style={{ width: `${Math.max(4, pct)}%`, backgroundColor: p.color }}
-                />
-                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px]">🏁</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <button
-        type="button"
-        disabled={Boolean(view.winnerId)}
-        onClick={handleSprint}
-        className={`w-full rounded-3xl py-7 text-xl font-black transition active:scale-[0.97] cursor-pointer ${
-          view.signal === 'red'
-            ? 'bg-rose-900/60 border-2 border-rose-500 text-rose-200'
-            : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-[0_0_28px_rgba(16,185,129,0.3)]'
-        }`}
-      >
-        {view.signal === 'red' ? 'DON’T TAP! (RED)' : '🏃 TAP TO SPRINT!'}
-      </button>
+      {view.phase === 'reveal' && isHost ? (
+        <button
+          type="button"
+          onClick={() => dispatch({ type: 'NEXT_ROUND' })}
+          className="w-full rounded-2xl bg-cyan-400 hover:bg-cyan-300 py-4 text-base font-black text-slate-950 cursor-pointer"
+        >
+          Next Round →
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={Boolean(me?.failed || me?.reactionMs !== null || view.phase === 'finished')}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (view.phase === 'ready') {
+              playSfx('tap');
+              dispatch({ type: 'HOLD_DOWN' });
+            }
+          }}
+          onPointerUp={(e) => {
+            e.preventDefault();
+            if (view.phase === 'lamps' || view.phase === 'hold' || view.phase === 'go') {
+              dispatch({ type: 'RELEASE' });
+            }
+          }}
+          className={`w-full rounded-3xl py-9 text-2xl font-black select-none touch-none transition active:scale-[0.98] cursor-pointer ${
+            me?.failed
+              ? 'bg-rose-950 border-2 border-rose-500 text-rose-300'
+              : view.phase === 'go'
+                ? 'bg-emerald-400 text-slate-950 shadow-[0_0_40px_rgba(16,185,129,0.5)]'
+                : me?.holding
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-slate-800 border-2 border-slate-600 text-white'
+          }`}
+        >
+          {me?.failed
+            ? 'FALSE START!'
+            : me?.reactionMs !== null
+              ? `${me?.reactionMs}ms ✓`
+              : view.phase === 'go'
+                ? 'RELEASE NOW!'
+                : me?.holding
+                  ? 'KEEP HOLDING…'
+                  : 'PRESS & HOLD!'}
+        </button>
+      )}
     </div>
   );
 };
@@ -111,21 +169,21 @@ export const trafficLightPlugin: GamePlugin<
 > = {
   id: 'traffic-light',
   name: 'Traffic Light',
-  tagline: 'Red Light, Green Light sprint — freeze on RED or get knocked back!',
+  tagline: 'F1 5-lamp hold-and-release reaction duel — don’t false-start!',
   category: 'arcade',
   playStyle: 'silent',
   avgMinutes: 1,
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Tap RUN (or Space) repeatedly on GREEN and YELLOW to sprint forward.',
-    'Freeze completely on RED — moving triggers a siren penalty (−12m & stun).',
-    'First player to 100% wins!',
+    'Press & HOLD your button (or Space). 5 red lamps ignite every 0.65s.',
+    'After a random delay (0.9s–3.4s), LIGHTS OUT — release fastest to score ms!',
+    'Releasing early triggers a FALSE START (0 pts). 3 rounds total!',
   ],
   minPlayers: 2,
   maxPlayers: 8,
   icon: '🚦',
-  accentColor: '#10B981',
+  accentColor: '#F43F5E',
   defaultConfig: {},
   createInitialState: (players) => createInitialTrafficState(players),
   reduce: (s, a, id) => reduceTraffic(s, a, id),
@@ -135,4 +193,3 @@ export const trafficLightPlugin: GamePlugin<
   getBotMove: (s, id) => getTrafficBotAction(s, id, 'normal'),
   renderBoard: TrafficBoard,
 };
-

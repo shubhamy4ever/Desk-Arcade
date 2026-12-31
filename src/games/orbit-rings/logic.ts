@@ -1,42 +1,69 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export interface OrbitPlayer {
+  id: string;
+  nickname: string;
+  color: string;
+  emoji: string;
+  score: number;
+  streak: number;
+  orbAngle: number;
+  angularSpeed: number; // rad/s (signed for direction!)
+  targetAngle: number;
+  arcSpan: number; // radians (58° down to 32°)
+  lockoutUntilMs: number;
+}
+
 export interface OrbitState {
-  players: Array<{ id: string; nickname: string; color: string; emoji: string; score: number; streak: number; targetAngle: number; arcSpan: number; dir: 1 | -1 }>;
-  targetScore: number;
-  lastBanner: string;
-  lastHit: boolean;
+  players: OrbitPlayer[];
+  simTimeMs: number;
+  timeLimitMs: number;
+  lastEvent: { seq: number; playerId: string; hit: boolean; gained: number } | null;
   winnerId: string | null;
   seq: number;
 }
 
-export type OrbitAction = { type: 'STRIKE'; orbAngle: number }; // radians 0..2PI
+export type OrbitAction =
+  | { type: 'STRIKE'; orbAngle?: number }
+  | { type: 'TICK_SIM'; dtMs?: number };
+
+const TAU = Math.PI * 2;
+const BASE_SPEED = 2.0; // rad/s
+const MAX_SPEED = 4.6;
+const DEG = Math.PI / 180;
 
 function normAngle(a: number): number {
-  const tau = Math.PI * 2;
-  return ((a % tau) + tau) % tau;
+  return ((a % TAU) + TAU) % TAU;
 }
 
 function angleDiff(a: number, b: number): number {
   const d = Math.abs(normAngle(a) - normAngle(b));
-  return Math.min(d, Math.PI * 2 - d);
+  return Math.min(d, TAU - d);
+}
+
+function arcSpanForStreak(streak: number): number {
+  const deg = Math.max(32, 58 - (Math.min(5, streak) - 1) * 6.5);
+  return deg * DEG;
 }
 
 export function createInitialOrbitState(roomPlayers: RoomPlayer[]): OrbitState {
   return {
-    players: roomPlayers.map((p, i) => ({
+    players: roomPlayers.slice(0, 4).map((p, i) => ({
       id: p.playerId,
       nickname: p.nickname,
       color: p.color,
       emoji: p.emoji,
       score: 0,
       streak: 1,
-      targetAngle: (i * 1.4 + 0.8) % (Math.PI * 2),
-      arcSpan: 0.72,
-      dir: 1,
+      orbAngle: (i * 0.9) % TAU,
+      angularSpeed: BASE_SPEED,
+      targetAngle: normAngle(i * 0.9 + Math.PI * 0.75),
+      arcSpan: arcSpanForStreak(1),
+      lockoutUntilMs: 0,
     })),
-    targetScore: 18,
-    lastBanner: 'Tap STRIKE when the white orb crosses your neon arc!',
-    lastHit: false,
+    simTimeMs: 0,
+    timeLimitMs: 40000,
+    lastEvent: null,
     winnerId: null,
     seq: 0,
   };
@@ -49,45 +76,64 @@ export function reduceOrbit(
   rng: () => number = Math.random
 ): { state: OrbitState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
+
+  if (action.type === 'TICK_SIM') {
+    const dt = Math.max(8, Math.min(80, action.dtMs ?? 33.33));
+    const dtSec = dt / 1000;
+    const players = state.players.map((p) => ({
+      ...p,
+      orbAngle: normAngle(p.orbAngle + p.angularSpeed * dtSec),
+    }));
+    const simTimeMs = state.simTimeMs + dt;
+    const winnerId =
+      simTimeMs >= state.timeLimitMs
+        ? [...players].sort((a, b) => b.score - a.score)[0]?.id ?? null
+        : null;
+    return { state: { ...state, players, simTimeMs, winnerId, seq: state.seq + 1 } };
+  }
+
   const idx = state.players.findIndex((p) => p.id === senderPlayerId);
   if (idx === -1) return { state, error: 'Unknown player.' };
-  const me = state.players[idx];
-  const hit = angleDiff(action.orbAngle, me.targetAngle) <= me.arcSpan * 0.56;
+  const cur = state.players[idx];
+  if (state.simTimeMs < cur.lockoutUntilMs) return { state };
+
+  const orbAtStrike = action.orbAngle !== undefined ? normAngle(action.orbAngle) : cur.orbAngle;
+  const hit = angleDiff(orbAtStrike, cur.targetAngle) <= cur.arcSpan * 0.56;
+  const seq = state.seq + 1;
+  const gained = hit ? Math.min(5, cur.streak) : 0;
 
   const players = state.players.map((p, i) => {
     if (i !== idx) return p;
     if (hit) {
-      const gained = Math.min(5, p.streak);
       const nextStreak = Math.min(5, p.streak + 1);
+      const nextMag = Math.min(MAX_SPEED, Math.abs(p.angularSpeed) + 0.24);
+      const dir = p.angularSpeed >= 0 ? -1 : 1; // Reverse immediately on hit!
+      // Spawn new arc at least 90° away from current orb position
+      const nextTarget = normAngle(orbAtStrike + (Math.PI * 0.5 + rng() * Math.PI));
       return {
         ...p,
         score: p.score + gained,
         streak: nextStreak,
-        targetAngle: normAngle(p.targetAngle + 1.4 + rng() * 2.4),
-        arcSpan: Math.max(0.36, 0.72 - (nextStreak - 1) * 0.07),
-        dir: (p.dir * -1) as 1 | -1,
+        angularSpeed: dir * nextMag,
+        targetAngle: nextTarget,
+        arcSpan: arcSpanForStreak(nextStreak),
       };
     }
     return {
       ...p,
       streak: 1,
-      arcSpan: 0.72,
+      angularSpeed: (p.angularSpeed >= 0 ? 1 : -1) * BASE_SPEED,
+      arcSpan: arcSpanForStreak(1),
+      lockoutUntilMs: state.simTimeMs + 350, // 0.35s anti-mash lockout
     };
   });
-  const updated = players[idx];
-  const won = updated.score >= state.targetScore;
+
   return {
     state: {
       ...state,
       players,
-      lastHit: hit,
-      lastBanner: won
-        ? `🏆 ${updated.nickname} mastered Orbit Rings!`
-        : hit
-          ? `✨ HIT! ${updated.nickname} scored +${Math.min(5, me.streak)} (streak ×${updated.streak})`
-          : `💨 MISS! ${updated.nickname}'s streak reset to ×1.`,
-      winnerId: won ? updated.id : null,
-      seq: state.seq + 1,
+      lastEvent: { seq, playerId: cur.id, hit, gained },
+      seq,
     },
   };
 }
@@ -98,14 +144,16 @@ export function getOrbitBotAction(
   difficulty: BotDifficulty = 'normal'
 ): OrbitAction | null {
   if (state.winnerId) return null;
-  const me = state.players.find((p) => p.id === botId);
-  if (!me) return null;
-  const acc = difficulty === 'smart' ? 0.85 : difficulty === 'normal' ? 0.62 : 0.4;
-  const angle = Math.random() < acc ? me.targetAngle : me.targetAngle + Math.PI;
+  const p = state.players.find((x) => x.id === botId);
+  if (!p) return null;
+  if (state.simTimeMs < p.lockoutUntilMs) return { type: 'TICK_SIM', dtMs: 80 };
+  const jitterDeg = difficulty === 'smart' ? 3 : difficulty === 'normal' ? 8 : 16;
+  const jitter = ((Math.random() - 0.5) * 2 * jitterDeg) * DEG;
+  const prob = difficulty === 'smart' ? 0.92 : difficulty === 'normal' ? 0.72 : 0.5;
+  const angle = Math.random() < prob ? p.targetAngle + jitter : p.targetAngle + Math.PI;
   return { type: 'STRIKE', orbAngle: angle };
 }
 
 export function projectOrbit(state: OrbitState) {
   return state;
 }
-

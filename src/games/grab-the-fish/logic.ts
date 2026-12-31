@@ -1,60 +1,160 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
-export type FishKind = 'goldfish' | 'koi' | 'puffer';
+export interface GrabFishConfig {
+  goalFish: 3 | 5;
+}
 
-export interface FishItem {
+export const DEFAULT_GRAB_FISH_CONFIG: GrabFishConfig = { goalFish: 3 };
+
+export type FishKind = 'goldfish' | 'puffer';
+
+export interface FishEntity {
   id: number;
   kind: FishKind;
-  angle: number; // 0..2PI
-  speed: number;
+  angle: number;
+  speed: number; // rad/s
+}
+
+export interface CatPawPlayer {
+  id: string;
+  nickname: string;
+  color: string;
+  emoji: string;
+  laneAngle: number;
+  score: number;
+  pawTimerMs: number; // 0 = idle; counts 0..380ms (140 extend / 60 grab / 180 retract)
+  pawGrabbed: FishKind | null;
+  stunnedUntilMs: number;
 }
 
 export interface GrabFishState {
-  players: Array<{ id: string; nickname: string; color: string; emoji: string; score: number; laneAngle: number; stunnedUntil: number }>;
-  fish: FishItem[];
+  config: GrabFishConfig;
+  players: CatPawPlayer[];
+  fish: FishEntity[];
   nextFishId: number;
-  targetScore: number;
-  lastBanner: string;
+  simTimeMs: number;
+  lastEvent: { seq: number; playerId: string; kind: 'goldfish' | 'puffer' | 'miss' } | null;
   winnerId: string | null;
   seq: number;
 }
 
 export type GrabFishAction =
-  | { type: 'SNATCH'; fishId?: number }
-  | { type: 'TICK_POND' };
+  | { type: 'SHOOT_PAW' }
+  | { type: 'TICK_SIM'; dtMs?: number };
 
-function makeFish(id: number, rng: () => number): FishItem {
-  const r = rng();
-  const kind: FishKind = r < 0.56 ? 'goldfish' : r < 0.8 ? 'koi' : 'puffer';
+const TAU = Math.PI * 2;
+const PAW_EXTEND_MS = 140;
+const PAW_GRAB_MS = 60;
+const PAW_TOTAL_MS = 380;
+
+function normAngle(a: number): number {
+  return ((a % TAU) + TAU) % TAU;
+}
+
+function angleDiff(a: number, b: number): number {
+  const d = Math.abs(normAngle(a) - normAngle(b));
+  return Math.min(d, TAU - d);
+}
+
+function makeFish(id: number, kind: FishKind, rng: () => number, oppositeOf = 0): FishEntity {
   return {
     id,
     kind,
-    angle: rng() * Math.PI * 2,
-    speed: (rng() < 0.5 ? 1 : -1) * (0.45 + rng() * 0.55),
+    angle: normAngle(oppositeOf + Math.PI + (rng() - 0.5) * 1.2),
+    speed: (rng() < 0.5 ? 1 : -1) * (1.25 + rng() * 0.7),
   };
 }
 
 export function createInitialGrabFishState(
   roomPlayers: RoomPlayer[],
+  config: GrabFishConfig = DEFAULT_GRAB_FISH_CONFIG,
   rng: () => number = Math.random
 ): GrabFishState {
-  const count = roomPlayers.length;
+  const safe: GrabFishConfig = { goalFish: config?.goalFish === 5 ? 5 : 3 };
+  const list = roomPlayers.slice(0, 4);
   return {
-    players: roomPlayers.map((p, i) => ({
+    config: safe,
+    players: list.map((p, i) => ({
       id: p.playerId,
       nickname: p.nickname,
       color: p.color,
       emoji: p.emoji,
+      laneAngle: (i / list.length) * TAU,
       score: 0,
-      laneAngle: (i / count) * Math.PI * 2,
-      stunnedUntil: 0,
+      pawTimerMs: 0,
+      pawGrabbed: null,
+      stunnedUntilMs: 0,
     })),
-    fish: [makeFish(1, rng), makeFish(2, rng), makeFish(3, rng), makeFish(4, rng)],
-    nextFishId: 5,
-    targetScore: 7,
-    lastBanner: 'Snatch Goldfish (+1) & Koi (+2) — dodge spiky Pufferfish (−1)!',
+    fish: [
+      makeFish(1, 'goldfish', rng, 0),
+      makeFish(2, 'goldfish', rng, Math.PI * 0.8),
+      makeFish(3, 'puffer', rng, Math.PI * 1.5),
+    ],
+    nextFishId: 4,
+    simTimeMs: 0,
+    lastEvent: null,
     winnerId: null,
     seq: 0,
+  };
+}
+
+function stepPond(state: GrabFishState, dtMs: number, rng: () => number): GrabFishState {
+  const dt = Math.max(8, Math.min(80, dtMs));
+  const dtSec = dt / 1000;
+  let nextFishId = state.nextFishId;
+  let lastEvent = state.lastEvent;
+  let seq = state.seq + 1;
+
+  let fish = state.fish.map((f) => ({
+    ...f,
+    angle: normAngle(f.angle + f.speed * dtSec),
+  }));
+
+  const players = state.players.map((p) => {
+    if (p.pawTimerMs <= 0) return p;
+    const prev = p.pawTimerMs;
+    const nextTimer = p.pawTimerMs + dt;
+    let score = p.score;
+    let pawGrabbed = p.pawGrabbed;
+    let stunnedUntilMs = p.stunnedUntilMs;
+
+    // Check grab window (140ms..200ms)
+    if (!pawGrabbed && prev <= PAW_EXTEND_MS + PAW_GRAB_MS && nextTimer >= PAW_EXTEND_MS) {
+      const hitIdx = fish.findIndex((f) => angleDiff(f.angle, p.laneAngle) < 0.36);
+      if (hitIdx !== -1) {
+        const hitFish = fish[hitIdx];
+        pawGrabbed = hitFish.kind;
+        if (hitFish.kind === 'goldfish') {
+          score += 1;
+          fish[hitIdx] = makeFish(nextFishId++, 'goldfish', rng, p.laneAngle);
+          lastEvent = { seq, playerId: p.id, kind: 'goldfish' };
+        } else {
+          score = Math.max(0, score - 1);
+          stunnedUntilMs = state.simTimeMs + 1800;
+          fish[hitIdx] = makeFish(nextFishId++, 'puffer', rng, p.laneAngle);
+          lastEvent = { seq, playerId: p.id, kind: 'puffer' };
+        }
+      } else {
+        lastEvent = { seq, playerId: p.id, kind: 'miss' };
+      }
+    }
+
+    if (nextTimer >= PAW_TOTAL_MS) {
+      return { ...p, score, pawTimerMs: 0, pawGrabbed: null, stunnedUntilMs };
+    }
+    return { ...p, score, pawTimerMs: nextTimer, pawGrabbed, stunnedUntilMs };
+  });
+
+  const winnerId = players.find((p) => p.score >= state.config.goalFish)?.id ?? null;
+  return {
+    ...state,
+    players,
+    fish,
+    nextFishId,
+    simTimeMs: state.simTimeMs + dt,
+    lastEvent,
+    winnerId,
+    seq,
   };
 }
 
@@ -66,76 +166,39 @@ export function reduceGrabFish(
 ): { state: GrabFishState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
 
-  if (action.type === 'TICK_POND') {
-    const fish = state.fish.map((f) => ({
-      ...f,
-      angle: ((f.angle + f.speed * 0.35) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2),
-    }));
-    return { state: { ...state, fish, seq: state.seq + 1 } };
+  if (action.type === 'TICK_SIM') {
+    return { state: stepPond(state, action.dtMs ?? 33.33, rng) };
   }
 
-  const now = Date.now();
-  const me = state.players.find((p) => p.id === senderPlayerId);
-  if (!me) return { state, error: 'Unknown player.' };
-  if (now < me.stunnedUntil) return { state, error: 'Stunned by Pufferfish!' };
+  const idx = state.players.findIndex((p) => p.id === senderPlayerId);
+  if (idx === -1) return { state, error: 'Unknown player.' };
+  const p = state.players[idx];
+  if (state.simTimeMs < p.stunnedUntilMs) return { state };
+  if (p.pawTimerMs > 0) return { state };
 
-  // Find target fish (explicit ID if close or nearest fish)
-  const target =
-    (action.fishId !== undefined ? state.fish.find((f) => f.id === action.fishId) : undefined) ||
-    state.fish[0];
-  if (!target) return { state };
-
-  const delta = target.kind === 'goldfish' ? 1 : target.kind === 'koi' ? 2 : -1;
-  const players = state.players.map((p) =>
-    p.id === senderPlayerId
-      ? {
-          ...p,
-          score: Math.max(0, p.score + delta),
-          stunnedUntil: target.kind === 'puffer' ? now + 1800 : p.stunnedUntil,
-        }
-      : p
+  const players = state.players.map((pl, i) =>
+    i === idx ? { ...pl, pawTimerMs: 1, pawGrabbed: null } : pl
   );
-  const updated = players.find((p) => p.id === senderPlayerId)!;
-  const fish = state.fish.map((f) =>
-    f.id === target.id ? makeFish(state.nextFishId, rng) : f
-  );
-  const won = updated.score >= state.targetScore;
-  const banner =
-    target.kind === 'koi'
-      ? `✨ ${me.nickname} caught a Golden Koi (+2)!`
-      : target.kind === 'goldfish'
-        ? `🐟 ${me.nickname} grabbed a Goldfish (+1)!`
-        : `🐡 OUCH! ${me.nickname} grabbed a Pufferfish (−1, stunned)!`;
-
-  return {
-    state: {
-      ...state,
-      players,
-      fish,
-      nextFishId: state.nextFishId + 1,
-      lastBanner: won ? `🏆 ${updated.nickname} wins the pond catch!` : banner,
-      winnerId: won ? updated.id : null,
-      seq: state.seq + 1,
-    },
-  };
+  return { state: stepPond({ ...state, players }, 33, rng) };
 }
 
 export function getGrabFishBotAction(
   state: GrabFishState,
-  _botId: string,
+  botId: string,
   difficulty: BotDifficulty = 'normal'
 ): GrabFishAction | null {
   if (state.winnerId) return null;
-  const good = state.fish.filter((f) => f.kind !== 'puffer');
-  const pool =
-    difficulty === 'smart' && good.length > 0
-      ? good
-      : difficulty === 'normal' && good.length > 0 && Math.random() < 0.78
-        ? good
-        : state.fish;
-  if (pool.length === 0) return null;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  return { type: 'SNATCH', fishId: pick.id };
+  const me = state.players.find((p) => p.id === botId);
+  if (!me) return null;
+  if (state.simTimeMs < me.stunnedUntilMs || me.pawTimerMs > 0) {
+    return { type: 'TICK_SIM', dtMs: 80 };
+  }
+  const tol = difficulty === 'smart' ? 0.32 : difficulty === 'normal' ? 0.42 : 0.65;
+  const goldfishNear = state.fish.some(
+    (f) => f.kind === 'goldfish' && angleDiff(normAngle(f.angle + f.speed * 0.16), me.laneAngle) < tol
+  );
+  if (goldfishNear) return { type: 'SHOOT_PAW' };
+  return { type: 'TICK_SIM', dtMs: 80 };
 }
 
 export function projectGrabFish(state: GrabFishState) {

@@ -1,82 +1,79 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
-import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
-  DEFAULT_CROC_CONFIG,
+  ArcadeCanvas,
+  HitStopController,
+  ParticleSystem,
+  ScreenShakeController,
+  slerpAngle,
+} from '../../engines/fx';
+import type { GameBoardProps, GamePlugin } from '../types';
+import {
   createInitialCrocState,
   getCrocBotAction,
   projectCroc,
   reduceCroc,
   type CrocAction,
-  type CrocConfig,
   type CrocState,
 } from './logic';
-
-const CrocSettings: React.FC<GameSettingsProps<CrocConfig>> = ({ config, onChange, disabled }) => (
-  <div className="flex items-center justify-between text-xs">
-    <span className="text-slate-300">Teeth Count</span>
-    <div className="flex gap-1">
-      {([12, 16] as const).map((n) => (
-        <button
-          key={n}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange({ teethCount: n })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.teethCount === n
-              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-              : 'border-slate-700 text-slate-400'
-          }`}
-        >
-          {n} teeth
-        </button>
-      ))}
-    </div>
-  </div>
-);
 
 const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAction>> = ({
   view,
   myPlayerId,
   dispatch,
 }) => {
-  const [snapFlash, setSnapFlash] = useState(false);
+  const [snapAnim, setSnapAnim] = useState(false);
+  const [selectorSlot, setSelectorSlot] = useState(0);
+  const crocAngleRef = useRef(0);
+  const particlesRef = useRef(new ParticleSystem(130, 8));
+  const shakeRef = useRef(new ScreenShakeController());
+  const hitStopRef = useRef(new HitStopController());
+
   const turnPlayer = view.players[view.turnIndex];
   const isMyTurn = turnPlayer?.id === myPlayerId && !view.winnerId;
-  const cols = view.config.teethCount === 16 ? 8 : 6;
+  const openTeeth = Array.from({ length: view.teethCount }, (_, i) => i).filter(
+    (i) => !view.pressedTeeth.includes(i)
+  );
+  const highlightedTooth = openTeeth.length > 0 ? openTeeth[selectorSlot % openTeeth.length] : -1;
+
+  // 1-button hopping selector every 0.45s
+  useEffect(() => {
+    if (!isMyTurn || openTeeth.length === 0) return;
+    const id = setInterval(() => setSelectorSlot((s) => s + 1), 450);
+    return () => clearInterval(id);
+  }, [isMyTurn, openTeeth.length]);
 
   useEffect(() => {
     if (view.seq === 0) return;
     if (view.lastSnapped) {
       playSfx('explosion');
-      setSnapFlash(true);
-      const t = setTimeout(() => setSnapFlash(false), 650);
+      hitStopRef.current.trigger(0.04);
+      shakeRef.current.kick(14);
+      particlesRef.current.burstSparks(150, 150, '#F43F5E', 24, 190);
+      setSnapAnim(true);
+      const t = setTimeout(() => setSnapAnim(false), 600);
       return () => clearTimeout(t);
     }
     playSfx('tap');
   }, [view.seq, view.lastSnapped]);
 
-  return (
-    <div className="flex-1 flex flex-col items-center gap-3 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="flex flex-wrap gap-1.5 justify-center w-full">
-        {view.players.map((p, idx) => (
-          <div
-            key={p.id}
-            className={`rounded-xl border px-2.5 py-1 text-xs font-bold ${
-              idx === view.turnIndex && !view.winnerId
-                ? 'bg-slate-800 scale-105'
-                : 'bg-slate-900/70 opacity-75'
-            } ${p.eliminated ? 'line-through opacity-40' : ''}`}
-            style={{ borderColor: idx === view.turnIndex ? p.color : 'rgba(51,65,85,0.7)', color: p.color }}
-          >
-            {p.emoji} {p.nickname} {'❤️'.repeat(Math.max(0, p.lives))}
-          </div>
-        ))}
-      </div>
+  useEffect(() => {
+    if (!isMyTurn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && highlightedTooth >= 0) {
+        e.preventDefault();
+        dispatch({ type: 'PRESS_TOOTH', index: highlightedTooth });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isMyTurn, highlightedTooth, dispatch]);
 
+  return (
+    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
       <div
         className={`w-full rounded-2xl border px-3 py-2 text-center text-xs font-black transition ${
-          snapFlash
+          snapAnim
             ? 'border-rose-400 bg-rose-500/30 text-rose-100 scale-105'
             : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-100'
         }`}
@@ -84,25 +81,80 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
         {view.lastBanner}
       </div>
 
-      {/* Expressive Crocodile Mouth */}
-      <div
-        className={`w-full rounded-3xl border-4 border-emerald-500/60 bg-gradient-to-b from-emerald-950 via-rose-950 to-emerald-950 p-4 space-y-4 transition-transform duration-150 ${
-          snapFlash ? 'scale-y-75 ring-4 ring-rose-500/60' : ''
-        }`}
-      >
-        <div className="flex items-center justify-center gap-6 text-2xl select-none">
-          <span className="h-6 w-8 rounded-full bg-amber-300 border-2 border-slate-950 flex items-center justify-center text-xs font-black text-slate-950">
-            ●
-          </span>
-          <span className="text-3xl">🐊</span>
-          <span className="h-6 w-8 rounded-full bg-amber-300 border-2 border-slate-950 flex items-center justify-center text-xs font-black text-slate-950">
-            ●
-          </span>
-        </div>
+      {/* Top-down rotating Crocodile Canvas */}
+      <ArcadeCanvas
+        logicalWidth={300}
+        logicalHeight={200}
+        className="w-full max-w-[320px] rounded-3xl border border-emerald-500/35 bg-[#081C15]"
+        style={{ aspectRatio: '300 / 200' }}
+        onFrame={({ ctx, width, height, dt }) => {
+          hitStopRef.current.update(dt);
+          const cx = width / 2;
+          const cy = height / 2;
+          const targetAng = (view.turnIndex / Math.max(1, view.players.length)) * Math.PI * 2;
+          crocAngleRef.current = slerpAngle(crocAngleRef.current, targetAng, dt * 6);
 
-        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-          {Array.from({ length: view.config.teethCount }, (_, idx) => {
+          ctx.clearRect(0, 0, width, height);
+          ctx.save();
+          shakeRef.current.update(dt);
+          shakeRef.current.apply(ctx);
+
+          // Radial player seats around rim
+          view.players.forEach((p, idx) => {
+            const ang = (idx / view.players.length) * Math.PI * 2;
+            const px = cx + Math.cos(ang) * 110;
+            const py = cy + Math.sin(ang) * 76;
+            ctx.fillStyle = p.eliminated ? 'rgba(51,65,85,0.4)' : p.color;
+            ctx.beginPath();
+            ctx.arc(px, py, idx === view.turnIndex ? 18 : 14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.font = '15px serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(p.emoji, px, py);
+          });
+
+          // Rotating Crocodile Body
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(crocAngleRef.current);
+          ctx.fillStyle = '#047857';
+          ctx.beginPath();
+          ctx.roundRect(-50, -28, 108, 56, 26);
+          ctx.fill();
+          ctx.strokeStyle = '#34D399';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+          // Open / Snapped Jaws
+          ctx.fillStyle = snapAnim ? '#9F1239' : '#4C0519';
+          ctx.beginPath();
+          ctx.roundRect(10, snapAnim ? -10 : -20, 48, snapAnim ? 20 : 40, 12);
+          ctx.fill();
+          // Eyes
+          ctx.fillStyle = '#FACC15';
+          ctx.beginPath();
+          ctx.arc(-8, -14, 6, 0, Math.PI * 2);
+          ctx.arc(-8, 14, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0B0E14';
+          ctx.beginPath();
+          ctx.arc(-6, -14, 2.5, 0, Math.PI * 2);
+          ctx.arc(-6, 14, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          particlesRef.current.update(dt);
+          particlesRef.current.render(ctx);
+          ctx.restore();
+        }}
+      />
+
+      {/* 12 Interactive Lower-Jaw Teeth */}
+      <div className="w-full glass-panel rounded-3xl p-3 space-y-2 border border-emerald-500/35">
+        <div className="grid grid-cols-6 gap-1.5">
+          {Array.from({ length: view.teethCount }, (_, idx) => {
             const pressed = view.pressedTeeth.includes(idx);
+            const isHighlighted = isMyTurn && idx === highlightedTooth;
             return (
               <button
                 key={idx}
@@ -112,9 +164,11 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
                 className={`h-14 rounded-b-2xl rounded-t-md border-2 font-mono text-xs font-black transition-all ${
                   pressed
                     ? 'bg-rose-950/60 border-rose-900/40 text-rose-400/50 scale-y-50 translate-y-2'
-                    : isMyTurn
-                      ? 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-amber-100 hover:-translate-y-0.5 active:scale-90 cursor-pointer shadow-lg'
-                      : 'bg-slate-200/80 border-slate-400 text-slate-600 opacity-80'
+                    : isHighlighted
+                      ? 'bg-amber-200 border-amber-400 text-slate-950 scale-105 shadow-[0_0_16px_rgba(251,191,36,0.5)] cursor-pointer'
+                      : isMyTurn
+                        ? 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-amber-100 active:scale-90 cursor-pointer'
+                        : 'bg-slate-200/80 border-slate-400 text-slate-600 opacity-80'
                 }`}
               >
                 {pressed ? '×' : idx + 1}
@@ -123,13 +177,15 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
           })}
         </div>
 
-        <div className="text-center text-xs font-bold text-slate-300">
-          {view.winnerId
-            ? 'Match Complete!'
-            : isMyTurn
-              ? 'YOUR TURN — Press a tooth!'
-              : `Waiting for ${turnPlayer?.nickname}...`}
-        </div>
+        {isMyTurn && highlightedTooth >= 0 && (
+          <button
+            type="button"
+            onClick={() => dispatch({ type: 'PRESS_TOOTH', index: highlightedTooth })}
+            className="w-full rounded-xl bg-amber-400 hover:bg-amber-300 py-2.5 text-sm font-black text-slate-950 cursor-pointer"
+          >
+            Press Highlighted Tooth #{highlightedTooth + 1} <kbd className="hidden sm:inline ml-1 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -139,26 +195,26 @@ export const crocodileChompPlugin: GamePlugin<
   CrocState,
   ReturnType<typeof projectCroc>,
   CrocAction,
-  CrocConfig
+  Record<string, never>
 > = {
   id: 'crocodile-chomp',
-  name: 'Crocodile Chomp',
-  tagline: 'Press teeth carefully — one hidden trap tooth snaps the jaws shut!',
+  name: 'Crocodile',
+  tagline: 'The crocodile turns to face you — press safe teeth & dodge the trap!',
   category: 'arcade',
   playStyle: 'silent',
   avgMinutes: 1,
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Host hides 1 secret trap tooth inside the crocodile mouth.',
-    'Take turns pressing safe teeth. Hit the trap tooth and lose 1 of 2 lives!',
-    'Last player surviving wins.',
+    '12 teeth with 1 secret trap tooth (never sent over the wire).',
+    'Tap any tooth directly OR press Space / button to press the hopping highlighted tooth.',
+    'Snap shuts jaws violently & eliminates you (2p mode: 3 lives). Last standing wins!',
   ],
   minPlayers: 2,
   maxPlayers: 8,
   icon: '🐊',
   accentColor: '#10B981',
-  defaultConfig: DEFAULT_CROC_CONFIG,
+  defaultConfig: {},
   createInitialState: createInitialCrocState,
   reduce: (s, a, id) => reduceCroc(s, a, id),
   projectForPlayer: projectCroc,
@@ -168,6 +224,4 @@ export const crocodileChompPlugin: GamePlugin<
   getBotMove: (s, id) => getCrocBotAction(s, id, 'normal'),
   getAutoMove: (s, id) => getCrocBotAction(s, id, 'normal'),
   renderBoard: CrocBoard,
-  renderSettings: CrocSettings,
 };
-
