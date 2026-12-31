@@ -23,6 +23,7 @@ import { QUICK_REACTIONS, type ReactionEvent, type RoomPublicView } from '../typ
 import { ChatDrawer } from './ChatDrawer';
 import { GameErrorBoundary } from './GameErrorBoundary';
 import { GameLogDrawer } from './GameLogDrawer';
+import { ModalShell } from './ModalShell';
 import { ReactionOverlay } from './ReactionOverlay';
 import { RulesModal } from './RulesModal';
 
@@ -105,16 +106,14 @@ const LAST_ACTION_TONE: Record<'neutral' | 'good' | 'danger' | 'special', string
 const LastActionBar: React.FC = React.memo(() => {
   const lastAction = useGameStore((s) => s.lastAction);
   return (
-    <div className="h-8 px-3 border-b border-slate-800/50 bg-[#0D111A] flex items-center justify-center overflow-hidden shrink-0 tabular-nums">
+    <div className="h-8 px-3 border-b border-white/[0.06] bg-[#1D1E2B] flex items-center justify-center overflow-hidden shrink-0 tabular-nums">
       {lastAction ? (
         <div
           key={lastAction.eventId}
           className="flex items-center gap-1.5 min-w-0 text-[11px] font-bold animate-fade-in"
         >
-          <span className="text-slate-500 uppercase tracking-wider text-[9px] shrink-0">
-            Last
-          </span>
-          <span className="text-white truncate max-w-[96px] shrink-0">
+          <span className="text-[#8589A6] text-[10px] shrink-0">Last:</span>
+          <span className="text-[#F5F6FA] truncate max-w-[96px] shrink-0">
             {lastAction.actorName}
           </span>
           <span className={`truncate ${LAST_ACTION_TONE[lastAction.tone]}`}>
@@ -122,7 +121,7 @@ const LastActionBar: React.FC = React.memo(() => {
           </span>
         </div>
       ) : (
-        <span className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest">
+        <span className="text-[11px] font-medium text-[#7E829C]">
           Waiting for first move…
         </span>
       )}
@@ -316,9 +315,9 @@ export const GameShell: React.FC<GameShellProps> = ({
   }, [isMatchOver, active?.startedAt]);
 
   return (
-    <div className="min-h-full w-full flex flex-col bg-[#0B0E14] safe-area-pad">
-      {/* Compact Top Bar — fits cleanly on 360px mobile portrait with zero title crushing */}
-      <header className="relative flex items-center justify-between gap-1.5 px-2 py-2 border-b border-slate-800/80 bg-[#0B0E14]/95 sticky top-0 z-30">
+    <div className="min-h-full w-full flex flex-col bg-[#1A1B26] safe-area-pad">
+      {/* Compact Top Bar — warm tabletop chrome fitting cleanly on 360px phones */}
+      <header className="relative flex items-center justify-between gap-1.5 px-2 py-2 border-b border-white/[0.08] bg-[#242636] sticky top-0 z-30">
         <div className="flex items-center gap-1 min-w-0 flex-1">
           {isHost ? (
             <button
@@ -468,7 +467,7 @@ export const GameShell: React.FC<GameShellProps> = ({
             {menuOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
-                <div className="absolute right-0 mt-1.5 w-44 rounded-2xl border border-slate-700 bg-[#0F141D] shadow-2xl p-1.5 z-50 space-y-1">
+                <div className="absolute right-0 mt-1.5 w-44 rounded-2xl border border-white/[0.1] bg-[#242636] shadow-2xl p-1.5 z-50 space-y-1">
                   <button
                     type="button"
                     onClick={() => {
@@ -522,8 +521,8 @@ export const GameShell: React.FC<GameShellProps> = ({
         </div>
       </header>
 
-      {/* Turn Strip + Reaction Bar (turn pill ALWAYS visible on mobile portrait!) */}
-      <div className="flex items-center justify-between gap-2 px-3 py-1 border-b border-slate-800/50 bg-slate-950/60">
+      {/* Turn Strip + Reaction Bar */}
+      <div className="flex items-center justify-between gap-2 px-3 py-1 border-b border-white/[0.06] bg-[#1F2130]">
         {isTurnBasedGame && !isLiveGame && !isMatchOver && turnOwner ? (
           <div
             key={turnFlashKey ?? turnOwner.playerId}
@@ -678,161 +677,147 @@ export const GameShell: React.FC<GameShellProps> = ({
         )}
       </main>
 
-      {/* Centered Victory / Verdict Modal (delayed 650ms so players see the final winning move first) */}
-      {isMatchOver && verdictVisible && !verdictPeeking && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 safe-area-pad animate-fade-in"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Match verdict"
-        >
+      {/* Centered Victory / Verdict Modal (Portal ModalShell, delayed 650ms so players see the winning move!) */}
+      <ModalShell
+        open={Boolean(isMatchOver && verdictVisible && !verdictPeeking)}
+        title={
+          active?.winnerId === myPlayerId
+            ? `${winnerPlayer?.nickname ?? 'You'} Won!`
+            : winnerPlayer
+              ? `${winnerPlayer.nickname} Wins!`
+              : 'Draw!'
+        }
+        subtitle={
+          active?.lastAction
+            ? `${active.lastAction.actorName} ${active.lastAction.verb}`
+            : latestEntry
+              ? latestEntry.text
+              : `${plugin?.name ?? 'Match'} complete`
+        }
+        icon={
           <div
-            className="w-full max-w-sm rounded-3xl border-2 bg-[#0F141D] p-5 shadow-2xl flex flex-col items-center text-center gap-3.5 animate-pop-in max-h-[88vh] overflow-y-auto"
-            style={{ borderColor: `${winnerPlayer?.color || '#22D3EE'}BB` }}
+            className="h-12 w-12 rounded-2xl border-2 flex items-center justify-center text-2xl shrink-0"
+            style={{
+              borderColor: `${winnerPlayer?.color || '#F4B740'}CC`,
+              backgroundColor: `${winnerPlayer?.color || '#F4B740'}24`,
+            }}
           >
-            {/* Trophy / Verdict Badge */}
-            <div
-              className="h-16 w-16 rounded-2xl border-2 flex items-center justify-center text-3xl shrink-0"
-              style={{
-                borderColor: `${winnerPlayer?.color || '#FBBF24'}AA`,
-                backgroundColor: `${winnerPlayer?.color || '#FBBF24'}22`,
-              }}
-            >
-              {winnerPlayer?.emoji || '🏆'}
-            </div>
-
-            <div className="space-y-1 min-w-0 w-full">
-              <div className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-200">
-                <Trophy className="h-3 w-3" />
-                {winnerPlayer ? 'Verdict' : 'Result'}
-              </div>
-              <h2 className="text-xl sm:text-2xl font-black text-white leading-tight break-words">
-                {active?.winnerId === myPlayerId
-                  ? `${winnerPlayer?.nickname ?? 'You'} Won!`
-                  : winnerPlayer
-                    ? `${winnerPlayer.nickname} Wins!`
-                    : 'Draw!'}
-              </h2>
-              <p className="text-xs text-slate-300 line-clamp-2 px-1">
-                {active?.lastAction
-                  ? `${active.lastAction.actorName} ${active.lastAction.verb}`
-                  : latestEntry
-                    ? latestEntry.text
-                    : 'Final match complete.'}
-              </p>
-            </div>
-
-            {/* Compact final player scores (when present in room view or leaderboard) */}
-            {room.players.length > 0 && (() => {
-              const rawPlayers = (
-                active?.view &&
-                typeof active.view === 'object' &&
-                Array.isArray((active.view as { players?: unknown[] }).players)
-                  ? (active.view as { players: Array<{ id?: string; playerId?: string; score?: number; points?: number }> }).players
-                  : []
-              );
-              const scoreById = new Map<string, number>();
-              for (const rp of rawPlayers) {
-                const pid = rp.id ?? rp.playerId;
-                const val = typeof rp.score === 'number' ? rp.score : typeof rp.points === 'number' ? rp.points : undefined;
-                if (pid && val !== undefined) scoreById.set(pid, val);
-              }
-              if (scoreById.size === 0) return null;
-              const sorted = [...room.players]
-                .filter((p) => scoreById.has(p.playerId))
-                .sort((a, b) => (scoreById.get(b.playerId) ?? 0) - (scoreById.get(a.playerId) ?? 0))
-                .slice(0, 4);
-              return (
-                <div className="w-full rounded-2xl border border-slate-800 bg-slate-950/60 p-2 space-y-1">
-                  {sorted.map((p, idx) => (
-                    <div
-                      key={p.playerId}
-                      className="flex items-center justify-between px-2 py-1 rounded-xl text-xs"
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0 font-bold" style={{ color: p.color }}>
-                        <span className="text-[10px] font-mono text-slate-500">#{idx + 1}</span>
-                        <span>{p.emoji}</span>
-                        <span className="truncate">{p.nickname}</span>
-                      </span>
-                      <span className="font-mono font-black text-white tabular-nums shrink-0">
-                        {scoreById.get(p.playerId)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
-
-            {/* Primary Action Buttons */}
-            <div className="w-full flex flex-col gap-2 pt-0.5">
-              {isHost && room.tournament?.active && !room.tournament.championId && onNextTournamentGame ? (
+            {winnerPlayer?.emoji || '🏆'}
+          </div>
+        }
+        onClose={() => setVerdictPeeking(true)}
+        footer={
+          <div className="space-y-2">
+            {isHost && room.tournament?.active && !room.tournament.championId && onNextTournamentGame ? (
+              <button
+                type="button"
+                onClick={onNextTournamentGame}
+                className="w-full rounded-2xl btn-3d-gold py-3 text-sm cursor-pointer"
+              >
+                Next Game ({room.tournament.currentIndex + 2}/{room.tournament.totalGames}) →
+              </button>
+            ) : (
+              isHost && onPlayAgain && (
                 <button
                   type="button"
-                  onClick={onNextTournamentGame}
-                  className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 py-3 text-sm font-black text-slate-950 transition active:scale-[0.98] cursor-pointer"
+                  onClick={onPlayAgain}
+                  className="w-full flex items-center justify-center gap-1.5 rounded-2xl btn-3d-coral py-3 text-sm cursor-pointer"
                 >
-                  Next Game ({room.tournament.currentIndex + 2}/{room.tournament.totalGames}) →
+                  <RotateCcw className="h-4 w-4" />
+                  Play Again
                 </button>
-              ) : (
-                isHost && onPlayAgain && (
-                  <button
-                    type="button"
-                    onClick={onPlayAgain}
-                    className="w-full flex items-center justify-center gap-1.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 py-3 text-sm font-black text-slate-950 transition active:scale-[0.98] cursor-pointer"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    Play Again
-                  </button>
-                )
-              )}
+              )
+            )}
 
-              {isHost && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={onBackToLobby}
-                    className="rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2.5 text-xs font-black text-white transition cursor-pointer"
-                  >
-                    Pick Another Game
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onBackToLobby}
-                    className="rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 py-2.5 text-xs font-bold text-slate-200 transition cursor-pointer"
-                  >
-                    Lobby
-                  </button>
-                </div>
-              )}
-
-              {!isHost && (
-                <div className="text-[11px] font-semibold text-slate-400 py-1">
-                  Waiting for host to start the next match…
-                </div>
-              )}
-
-              <div className="flex items-center justify-center gap-3 pt-0.5">
+            {isHost && (
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setVerdictPeeking(true)}
-                  className="text-[11px] font-bold text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
+                  onClick={onBackToLobby}
+                  className="rounded-xl btn-3d-surface py-2.5 text-xs cursor-pointer"
                 >
-                  Peek Board
+                  Pick Another Game
                 </button>
-                {onShowResults && (
-                  <button
-                    type="button"
-                    onClick={onShowResults}
-                    className="text-[11px] font-bold text-slate-400 hover:text-slate-200 cursor-pointer"
-                  >
-                    Full Results
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={onBackToLobby}
+                  className="rounded-xl btn-3d-surface py-2.5 text-xs cursor-pointer"
+                >
+                  Lobby
+                </button>
               </div>
+            )}
+
+            {!isHost && (
+              <div className="text-xs font-medium text-center text-[#A3A7C0] py-1">
+                Waiting for host to start the next match…
+              </div>
+            )}
+
+            <div className="flex items-center justify-center gap-4 pt-0.5">
+              <button
+                type="button"
+                onClick={() => setVerdictPeeking(true)}
+                className="text-xs font-semibold text-[#FF9C85] hover:text-white cursor-pointer"
+              >
+                Peek Board
+              </button>
+              {onShowResults && (
+                <button
+                  type="button"
+                  onClick={onShowResults}
+                  className="text-xs font-semibold text-[#A3A7C0] hover:text-white cursor-pointer"
+                >
+                  Full Results
+                </button>
+              )}
             </div>
           </div>
+        }
+      >
+        <div className="space-y-3 text-center">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F4B740]/15 border border-[#F4B740]/35 px-3 py-1 text-xs font-bold text-[#F7CA63]">
+            <Trophy className="h-3.5 w-3.5" />
+            <span>{winnerPlayer ? 'Match Verdict' : 'Final Result'}</span>
+          </div>
+
+          {(() => {
+            const rawPlayers =
+              active?.view &&
+              typeof active.view === 'object' &&
+              Array.isArray((active.view as { players?: unknown[] }).players)
+                ? (active.view as { players: Array<{ id?: string; playerId?: string; score?: number; points?: number }> }).players
+                : [];
+            const scoreById = new Map<string, number>();
+            for (const rp of rawPlayers) {
+              const pid = rp.id ?? rp.playerId;
+              const val = typeof rp.score === 'number' ? rp.score : typeof rp.points === 'number' ? rp.points : undefined;
+              if (pid && val !== undefined) scoreById.set(pid, val);
+            }
+            if (scoreById.size === 0) return null;
+            const sorted = [...room.players]
+              .filter((p) => scoreById.has(p.playerId))
+              .sort((a, b) => (scoreById.get(b.playerId) ?? 0) - (scoreById.get(a.playerId) ?? 0))
+              .slice(0, 4);
+            return (
+              <div className="w-full rounded-2xl border border-white/[0.08] bg-[#1A1B26] p-2.5 space-y-1 text-left">
+                {sorted.map((p, idx) => (
+                  <div key={p.playerId} className="flex items-center justify-between px-2 py-1.5 rounded-xl text-xs">
+                    <span className="flex items-center gap-1.5 min-w-0 font-bold" style={{ color: p.color }}>
+                      <span className="text-[11px] font-mono text-[#8589A6] tabular-nums">#{idx + 1}</span>
+                      <span>{p.emoji}</span>
+                      <span className="truncate">{p.nickname}</span>
+                    </span>
+                    <span className="font-mono font-bold text-[#F5F6FA] tabular-nums shrink-0">
+                      {scoreById.get(p.playerId)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
-      )}
+      </ModalShell>
 
       {/* Re-openable pill when peeking at the final board */}
       {isMatchOver && verdictVisible && verdictPeeking && (
@@ -840,12 +825,11 @@ export const GameShell: React.FC<GameShellProps> = ({
           <button
             type="button"
             onClick={() => setVerdictPeeking(false)}
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border-2 bg-[#0F141D] px-4 py-2 text-xs font-black text-white shadow-2xl transition active:scale-95 cursor-pointer"
-            style={{ borderColor: `${winnerPlayer?.color || '#22D3EE'}BB` }}
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full btn-3d-gold px-4 py-2 text-xs cursor-pointer"
           >
-            <Trophy className="h-3.5 w-3.5 text-amber-400" />
+            <Trophy className="h-3.5 w-3.5" />
             <span>{winnerPlayer ? `${winnerPlayer.nickname} Wins` : 'Draw'}</span>
-            <span className="text-cyan-300">— Verdict</span>
+            <span className="opacity-75">— Verdict</span>
           </button>
         </div>
       )}

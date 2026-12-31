@@ -1,20 +1,13 @@
 @import "tailwindcss";
+@import "./styles/tokens.css";
 
 @layer base {
-  :root {
-    color-scheme: dark;
-    --bg-obsidian: #0b0e14;
-    --bg-surface: #121722;
-    --bg-glass: rgba(20, 26, 38, 0.72);
-    --border-subtle: rgba(148, 163, 184, 0.14);
-  }
-
   html,
   body,
   #root {
     height: 100%;
-    background-color: #080a0f;
-    color: #f1f5f9;
+    background-color: #1a1b26;
+    color: #f3f4f8;
     font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
@@ -24,14 +17,6 @@
   * {
     -webkit-overflow-scrolling: touch;
   }
-}
-
-/* Subtle non-animated obsidian radial ambient glow (pure CSS, zero backdrop-blur GPU cost) */
-.ambient-obsidian {
-  background-color: #080a0f;
-  background-image:
-    radial-gradient(640px 380px at 50% -4%, rgba(56, 189, 248, 0.085), transparent 72%),
-    radial-gradient(520px 340px at 85% 6%, rgba(99, 102, 241, 0.06), transparent 70%);
 }
 
 /* Hide scrollbars cleanly on horizontal chip strips */
@@ -46,14 +31,14 @@
 /* GPU-friendly content visibility for smooth 60fps 77-game library scrolling */
 .library-card-perf {
   content-visibility: auto;
-  contain-intrinsic-size: 96px;
+  contain-intrinsic-size: 132px;
 }
 
-/* Crisp GPU-friendly dark surface (avoids expensive stacked backdrop-filter lag on mobile WebViews) */
+/* Warm tabletop elevated card surface (zero neon glow, zero backdrop-blur) */
 .glass-panel {
-  background: linear-gradient(180deg, rgba(22, 29, 43, 0.94) 0%, rgba(16, 21, 32, 0.96) 100%);
-  border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: #242636;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
 }
 
 .safe-area-pad {

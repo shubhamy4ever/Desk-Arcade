@@ -47,7 +47,7 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
   const plugin = room.activeGame ? getGamePlugin(room.activeGame.gameId) : undefined;
   const logEntries = room.activeGame?.log ?? [];
   const iWon = winnerId === myPlayerId;
-  const accent = winner?.color || '#22D3EE';
+  const accent = winner?.color || '#F4B740';
   const durationSec = room.activeGame?.startedAt
     ? Math.max(1, Math.round((room.serverTime - room.activeGame.startedAt) / 1000))
     : null;
@@ -65,12 +65,10 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
       .sort((a, b) => b.pts - a.pts);
   }, [room.players, room.tournament]);
 
-  // Confetti burst + celebration chime on mount
   useEffect(() => {
     playSfx(iWon || room.tournament?.championId ? 'winFanfare' : 'score');
   }, [iWon, room.tournament?.championId]);
 
-  // Optional 5s auto-advance countdown between Party Cup rounds for Host
   useEffect(() => {
     if (!isHost || !room.tournament?.active || room.tournament.championId || !onNextTournamentGame) {
       setCupCountdown(null);
@@ -86,8 +84,7 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
   }, [cupCountdown, isHost, room.tournament, onNextTournamentGame]);
 
   return (
-    <div className="relative min-h-full w-full flex flex-col items-center justify-center px-4 py-8 overflow-hidden">
-      {/* HiDPI Confetti Canvas Layer */}
+    <div className="tabletop-bg relative min-h-full w-full flex flex-col items-center justify-center px-4 py-8 overflow-hidden">
       <ArcadeCanvas
         className="pointer-events-none fixed inset-0 z-0"
         onFrame={({ ctx, width, height, dt }) => {
@@ -108,51 +105,46 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
       />
 
       <div
-        className="relative z-10 w-full max-w-md glass-panel rounded-3xl p-6 text-center space-y-5 border animate-podium-rise"
-        style={{
-          borderColor: `${accent}66`,
-          boxShadow: `0 0 48px ${accent}22`,
-        }}
+        className="relative z-10 w-full max-w-md rounded-3xl bg-[#242636] border border-white/[0.1] p-6 text-center space-y-5 shadow-2xl animate-podium-rise"
       >
         <div className="flex flex-col items-center gap-2">
           <div
-            className="h-20 w-20 rounded-3xl flex items-center justify-center text-5xl border-2 shadow-xl"
+            className="h-20 w-20 rounded-3xl flex items-center justify-center text-5xl border-2"
             style={{
-              backgroundColor: `${accent}22`,
-              borderColor: `${accent}aa`,
-              boxShadow: `0 0 32px ${accent}44`,
+              backgroundColor: `${accent}24`,
+              borderColor: accent,
             }}
           >
             {winner?.emoji || '🏆'}
           </div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-amber-300 mt-1">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F4B740]/15 border border-[#F4B740]/35 px-3 py-1 text-xs font-bold text-[#F7CA63] mt-1">
             <Trophy className="h-3.5 w-3.5" />
             {room.tournament?.active
               ? `Party Cup · Round ${room.tournament.history.length}/${room.tournament.totalGames}`
-              : `${plugin?.name ?? 'Match'} Complete`}
+              : `${plugin?.name ?? 'Match'} Results`}
           </div>
-          <h2 className="text-3xl font-black text-white">
+          <h2 className="text-3xl font-bold text-[#F5F6FA] tracking-tight">
             {room.tournament?.championId
-              ? `👑 ${room.players.find((p) => p.playerId === room.tournament?.championId)?.nickname ?? 'Champion'} Wins the Cup!`
+              ? `${room.players.find((p) => p.playerId === room.tournament?.championId)?.nickname ?? 'Champion'} Wins the Cup!`
               : iWon
                 ? 'You Won!'
                 : winner
                   ? `${winner.nickname} Wins!`
-                  : 'Game Over'}
+                  : 'Draw!'}
           </h2>
           {durationLabel && (
-            <div className="text-[11px] font-mono text-slate-400">
-              Match time: {durationLabel} · {room.players.length} players
+            <div className="text-xs text-[#A3A7C0] tabular-nums">
+              {durationLabel} · {room.players.length} players
             </div>
           )}
         </div>
 
-        {/* Party Cup Podium Standings (1st: +3, 2nd: +2, 3rd: +1) */}
+        {/* Party Cup Podium Standings */}
         {room.tournament?.active && cupStandings.length > 0 && (
-          <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3 space-y-1.5 text-left">
-            <div className="text-[10px] font-black uppercase tracking-widest text-amber-300 flex items-center justify-between">
+          <div className="rounded-2xl border border-[#F4B740]/30 bg-[#1A1B26] p-3 space-y-2 text-left">
+            <div className="text-xs font-semibold text-[#F4B740] flex items-center justify-between px-1">
               <span>Party Cup Standings</span>
-              <span className="font-mono">+3 / +2 / +1</span>
+              <span className="tabular-nums text-[11px] text-[#A3A7C0]">+3 / +2 / +1</span>
             </div>
             {cupStandings.slice(0, 4).map((entry, idx) => (
               <div key={entry.player.playerId} className="flex items-center justify-between text-xs px-1">
@@ -160,7 +152,7 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
                   {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}{' '}
                   {entry.player.emoji} {entry.player.nickname}
                 </span>
-                <span className="font-mono font-black text-amber-200">{entry.pts} pts</span>
+                <span className="font-mono font-bold text-[#F5F6FA] tabular-nums">{entry.pts} pts</span>
               </div>
             ))}
           </div>
@@ -168,13 +160,13 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
 
         {/* Session Leaderboard */}
         {!room.tournament?.active && room.leaderboard.length > 0 && (
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-2.5 space-y-1 text-left">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#1A1B26] p-3 space-y-1.5 text-left">
             {room.leaderboard.slice(0, 4).map((e, i) => (
               <div key={e.playerId} className="flex items-center justify-between text-xs px-1">
-                <span className="truncate" style={{ color: e.color }}>
+                <span className="truncate font-semibold" style={{ color: e.color }}>
                   #{i + 1} {e.emoji} {e.nickname}
                 </span>
-                <span className="font-mono text-[11px] text-slate-300 font-bold">
+                <span className="font-mono text-[11px] text-[#D7DAE8] font-bold tabular-nums">
                   {e.wins}W{e.streak >= 2 ? ` 🔥${e.streak}` : ''}
                 </span>
               </div>
@@ -189,7 +181,7 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
               key={emoji}
               type="button"
               onClick={() => onSendReaction(emoji)}
-              className="h-10 w-10 rounded-xl bg-slate-900/90 border border-slate-700 hover:border-slate-500 active:scale-90 text-lg flex items-center justify-center transition cursor-pointer"
+              className="h-10 w-10 rounded-xl bg-[#2E3144] border border-white/[0.08] hover:bg-[#3A3E56] active:scale-90 text-lg flex items-center justify-center transition cursor-pointer"
             >
               {emoji}
             </button>
@@ -201,9 +193,9 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
             <button
               type="button"
               onClick={onViewBoard}
-              className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/60 hover:bg-slate-800 py-2 text-xs font-semibold text-slate-200 transition cursor-pointer"
+              className="flex-1 flex items-center justify-center gap-1.5 rounded-xl btn-3d-surface py-2.5 text-xs cursor-pointer"
             >
-              <Eye className="h-3.5 w-3.5 text-cyan-400" />
+              <Eye className="h-3.5 w-3.5 text-[#F4B740]" />
               Final Board
             </button>
           )}
@@ -211,16 +203,16 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
             <button
               type="button"
               onClick={() => setLogOpen(true)}
-              className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/60 hover:bg-slate-800 py-2 text-xs font-semibold text-slate-300 transition cursor-pointer"
+              className="flex-1 flex items-center justify-center gap-1.5 rounded-xl btn-3d-surface py-2.5 text-xs cursor-pointer"
             >
-              <ScrollText className="h-3.5 w-3.5 text-cyan-400" />
+              <ScrollText className="h-3.5 w-3.5 text-[#9B7BF7]" />
               Log ({logEntries.length})
             </button>
           )}
         </div>
 
         {isHost ? (
-          <div className="space-y-2 pt-1">
+          <div className="space-y-2.5 pt-1">
             {room.tournament?.active && !room.tournament.championId && onNextTournamentGame ? (
               <div className="flex gap-2">
                 <button
@@ -229,17 +221,17 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
                     setCupCountdown(null);
                     onNextTournamentGame();
                   }}
-                  className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-amber-400 hover:bg-amber-300 py-3.5 text-sm font-black text-slate-950 transition active:scale-[0.98] cursor-pointer"
+                  className="flex-1 flex items-center justify-center gap-2 rounded-2xl btn-3d-gold py-3.5 text-sm cursor-pointer"
                 >
                   <Trophy className="h-4 w-4" />
                   Next Round ({room.tournament.currentIndex + 2}/{room.tournament.totalGames})
-                  {cupCountdown !== null && cupCountdown > 0 ? ` · ${cupCountdown}s` : ' →'}
+                  {cupCountdown !== null && cupCountdown > 0 ? ` · ${cupCountdown}s` : ''}
                 </button>
                 {cupCountdown !== null && (
                   <button
                     type="button"
                     onClick={() => setCupCountdown(null)}
-                    className="rounded-2xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-300 cursor-pointer"
+                    className="rounded-2xl btn-3d-surface px-3.5 text-xs cursor-pointer"
                   >
                     Pause
                   </button>
@@ -250,17 +242,17 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
                 <button
                   type="button"
                   onClick={room.tournament?.championId && onEndTournament ? onEndTournament : onPlayAgain}
-                  className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-cyan-400 hover:bg-cyan-300 py-3.5 text-sm font-black text-slate-950 transition active:scale-[0.98] cursor-pointer"
+                  className="flex-1 flex items-center justify-center gap-2 rounded-2xl btn-3d-coral py-3.5 text-sm cursor-pointer"
                 >
                   <RotateCcw className="h-4 w-4" />
-                  {room.tournament?.championId ? 'Finish Party Cup' : 'Rematch'}
+                  {room.tournament?.championId ? 'Finish Party Cup' : 'Play Again'}
                 </button>
                 {!room.tournament?.championId && onSwapTeams && room.players.length >= 2 && (
                   <button
                     type="button"
                     onClick={onSwapTeams}
                     title="Rotate seats/teams and rematch"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-violet-500/50 bg-violet-500/15 hover:bg-violet-500/25 px-3.5 py-3.5 text-xs font-black text-violet-200 transition cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-2xl btn-3d-surface px-3.5 py-3.5 text-xs cursor-pointer"
                   >
                     <Shuffle className="h-4 w-4" />
                     Swap
@@ -271,15 +263,15 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
             <button
               type="button"
               onClick={onBackToLobby}
-              className="w-full flex items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 py-3 text-sm font-bold text-slate-200 transition active:scale-[0.98] cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 rounded-2xl btn-3d-surface py-3 text-sm cursor-pointer"
             >
               <LayoutGrid className="h-4 w-4" />
-              Switch Game (Lobby)
+              Back to Lobby
             </button>
           </div>
         ) : (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 py-3 text-xs font-semibold text-slate-400">
-            Waiting for host to start a rematch or switch games...
+          <div className="rounded-2xl border border-white/[0.08] bg-[#1A1B26] py-3 text-xs font-medium text-[#A3A7C0]">
+            Waiting for host to start the next match…
           </div>
         )}
       </div>

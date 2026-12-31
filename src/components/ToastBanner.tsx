@@ -8,14 +8,14 @@ export const ToastBanner: React.FC<{ toasts: ToastItem[] }> = ({ toasts }) => {
       {toasts.map((t) => {
         const cls =
           t.tone === 'error'
-            ? 'bg-rose-950/90 border-rose-500/60 text-rose-100'
+            ? 'bg-[#3C2029] border-[#E85D75]/60 text-[#FFD9DF]'
             : t.tone === 'success'
-              ? 'bg-emerald-950/90 border-emerald-500/60 text-emerald-100'
-              : 'bg-slate-900/95 border-slate-600/60 text-slate-100';
+              ? 'bg-[#1E352B] border-[#34C77B]/60 text-[#D4F8E5]'
+              : 'bg-[#2E3144] border-white/[0.14] text-[#F5F6FA]';
         return (
           <div
             key={t.id}
-            className={`max-w-sm w-full rounded-xl border px-3.5 py-2 text-xs font-semibold text-center shadow-2xl animate-toast-in ${cls}`}
+            className={`max-w-sm w-full rounded-2xl border px-3.5 py-2.5 text-xs font-semibold text-center shadow-xl animate-toast-in ${cls}`}
           >
             {t.message}
           </div>
@@ -24,4 +24,3 @@ export const ToastBanner: React.FC<{ toasts: ToastItem[] }> = ({ toasts }) => {
     </div>
   );
 };
-

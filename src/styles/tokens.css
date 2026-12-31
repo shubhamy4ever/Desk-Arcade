@@ -1,0 +1,86 @@
+/* Warm Tabletop Game Night Colour Tokens */
+:root {
+  color-scheme: dark;
+
+  /* Core warm surfaces */
+  --bg-tabletop: #1a1b26;
+  --bg-card: #242636;
+  --bg-surface: #2e3144;
+  --bg-inset: #151621;
+  --border-warm: rgba(255, 255, 255, 0.08);
+  --border-warm-hover: rgba(255, 255, 255, 0.16);
+
+  /* Primary warm coral CTA */
+  --cta-coral: #ff6b4a;
+  --cta-coral-hover: #ff7d60;
+  --cta-coral-lip: #cc492c;
+
+  /* Party Cup gold */
+  --cta-gold: #f4b740;
+  --cta-gold-hover: #f7c55f;
+  --cta-gold-lip: #c98e1d;
+
+  /* Matte category accents */
+  --cat-arcade: #f59e0b;
+  --cat-cards: #e85d75;
+  --cat-grid: #6384f5;
+  --cat-board: #34c77b;
+  --cat-physics: #2fb8ac;
+  --cat-party: #9b7bf7;
+  --cat-quick: #f59e0b;
+}
+
+.tabletop-bg {
+  background-color: var(--bg-tabletop);
+  background-image:
+    radial-gradient(680px 420px at 50% -6%, rgba(255, 107, 74, 0.06), transparent 72%),
+    radial-gradient(560px 360px at 88% 8%, rgba(155, 123, 247, 0.055), transparent 72%);
+}
+
+/* Tactile 3D Button Press Lips */
+.btn-3d-coral {
+  background-color: var(--cta-coral);
+  color: #ffffff;
+  font-weight: 700;
+  border-bottom: 4px solid var(--cta-coral-lip);
+  transition: transform 90ms ease, background-color 120ms ease, border-bottom-width 90ms ease;
+}
+.btn-3d-coral:hover:not(:disabled) {
+  background-color: var(--cta-coral-hover);
+}
+.btn-3d-coral:active:not(:disabled) {
+  border-bottom-width: 0px;
+  transform: translateY(3px);
+}
+
+.btn-3d-gold {
+  background-color: var(--cta-gold);
+  color: #1f1910;
+  font-weight: 700;
+  border-bottom: 4px solid var(--cta-gold-lip);
+  transition: transform 90ms ease, background-color 120ms ease, border-bottom-width 90ms ease;
+}
+.btn-3d-gold:hover:not(:disabled) {
+  background-color: var(--cta-gold-hover);
+}
+.btn-3d-gold:active:not(:disabled) {
+  border-bottom-width: 0px;
+  transform: translateY(3px);
+}
+
+.btn-3d-surface {
+  background-color: var(--bg-surface);
+  color: #f3f4f8;
+  font-weight: 600;
+  border: 1px solid var(--border-warm);
+  border-bottom: 3px solid #181a27;
+  transition: transform 90ms ease, background-color 120ms ease, border-bottom-width 90ms ease;
+}
+.btn-3d-surface:hover:not(:disabled) {
+  background-color: #363950;
+}
+.btn-3d-surface:active:not(:disabled) {
+  border-bottom-width: 1px;
+  transform: translateY(2px);
+}
+

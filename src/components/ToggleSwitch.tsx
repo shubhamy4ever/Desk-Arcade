@@ -8,8 +8,7 @@ interface ToggleSwitchProps {
 }
 
 /**
- * Tactile iOS/Android pill toggle switch (w-11 h-6 rounded-full).
- * Replaces all native HTML checkboxes across Settings & Lobby sheets.
+ * Tactile rounded pill toggle switch matching the warm tabletop palette.
  */
 export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
   checked,
@@ -24,10 +23,10 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
     aria-label={label}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 disabled:opacity-45 cursor-pointer ${
+    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B4A]/70 disabled:opacity-45 cursor-pointer ${
       checked
-        ? 'bg-cyan-400 border-cyan-300/60'
-        : 'bg-[#1A2131] border-white/[0.12]'
+        ? 'bg-[#FF6B4A] border-[#FF7D60]/70'
+        : 'bg-[#181924] border-white/[0.14]'
     }`}
   >
     <span
@@ -37,4 +36,3 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
     />
   </button>
 );
-

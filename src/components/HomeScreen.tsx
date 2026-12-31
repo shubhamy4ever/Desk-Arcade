@@ -7,10 +7,10 @@ import {
   RotateCcw,
   Settings,
   Smartphone,
-  X,
 } from 'lucide-react';
 import { parseHostAddress, type SavedRoomTarget, type UserPreferences } from '../network/storage';
 import type { PlayerProfile } from '../types/protocol';
+import { ModalShell } from './ModalShell';
 import { ProfileModal } from './ProfileModal';
 import { SettingsModal } from './SettingsModal';
 
@@ -41,7 +41,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onJoin,
   onInvalidAddress,
 }) => {
-  // Detect when guest opened the page directly from the Host's LAN server (e.g. 192.168.x.x:8080)
   const detectedOriginHost = useMemo(() => {
     if (typeof window === 'undefined') return null;
     const h = window.location.hostname;
@@ -84,79 +83,76 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const displayName = profile.nickname.trim() || 'Player';
 
   return (
-    <div className="ambient-obsidian min-h-full w-full flex flex-col safe-area-pad">
+    <div className="tabletop-bg min-h-full w-full flex flex-col safe-area-pad">
       <div className="flex-1 w-full max-w-[460px] mx-auto px-4 py-6 flex flex-col justify-between gap-6">
-        {/* Minimal Top Utility Row */}
-        <div className="flex items-center justify-between">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#111622] border border-white/[0.08] px-3 py-1.5 text-[11px] font-medium text-slate-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            Offline LAN
+        {/* Friendly Top Header */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src="/icon-192.png"
+              alt="Desk Arcade"
+              className="h-11 w-11 rounded-2xl border border-white/[0.12] shadow-md shrink-0"
+            />
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold tracking-tight text-[#F5F6FA] leading-tight">
+                Desk Arcade
+              </h1>
+              <p className="text-xs text-[#A3A7C0] truncate">
+                Game Night Hub · Offline LAN
+              </p>
+            </div>
           </div>
+
           {prefs && onUpdatePrefs && (
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
               aria-label="Open settings"
-              className="h-10 w-10 rounded-xl bg-[#111622] border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#161C2C] text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+              className="h-10 w-10 rounded-xl bg-[#242636] border border-white/[0.08] hover:bg-[#2E3144] text-[#D7DAE8] hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
             >
-              <Settings className="h-4.5 w-4.5" />
+              <Settings className="h-5 w-5" />
             </button>
           )}
         </div>
 
         {/* Main Centered Content */}
-        <div className="space-y-5 my-auto">
-          {/* Clean Brand Hero */}
-          <div className="flex flex-col items-center text-center gap-3 pb-1">
-            <img
-              src="/icon-192.png"
-              alt="Desk Arcade"
-              className="h-14 w-14 rounded-2xl border border-white/[0.1] shadow-xl"
-            />
-            <div className="space-y-1">
-              <h1 className="text-[28px] font-bold tracking-tight text-white leading-tight">
-                Desk Arcade
-              </h1>
-              <p className="text-[13px] text-slate-400">
-                Offline LAN &amp; Pass-and-Play Party Hub
-              </p>
-            </div>
-          </div>
-
-          {/* Compact Profile Strip (64px) */}
+        <div className="space-y-4 my-auto">
+          {/* Compact Clickable Player Badge */}
           <button
             type="button"
             onClick={() => setProfileOpen(true)}
-            className="w-full h-16 rounded-2xl bg-[#111622] border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#161C2C] px-3.5 flex items-center justify-between gap-3 transition active:scale-[0.99] cursor-pointer"
+            className="w-full h-16 rounded-2xl bg-[#242636] border border-white/[0.08] hover:bg-[#2E3144] px-3.5 flex items-center justify-between gap-3 transition active:scale-[0.99] cursor-pointer"
           >
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="h-10 w-10 rounded-full flex items-center justify-center text-xl shrink-0 ring-2"
+                className="h-10 w-10 rounded-full flex items-center justify-center text-xl shrink-0 border-2"
                 style={{
-                  backgroundColor: `${profile.color}1F`,
+                  backgroundColor: `${profile.color}24`,
                   borderColor: profile.color,
-                  boxShadow: `0 0 0 2px ${profile.color}88`,
                 }}
               >
                 {profile.emoji}
               </div>
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-sm font-semibold text-white truncate">
+              <div className="text-left min-w-0">
+                <div className="text-sm font-bold text-[#F5F6FA] truncate">
                   {displayName}
-                </span>
-                <span
-                  className="h-2 w-2 rounded-full shrink-0"
-                  style={{ backgroundColor: profile.color }}
-                />
+                </div>
+                <div className="text-[11px] text-[#A3A7C0] flex items-center gap-1.5">
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: profile.color }}
+                  />
+                  <span>Ready to play</span>
+                </div>
               </div>
             </div>
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-slate-300 shrink-0">
-              Customize
-              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#2E3144] px-3 py-1.5 text-xs font-semibold text-[#E2E4F0] shrink-0">
+              Edit
+              <ChevronRight className="h-3.5 w-3.5 text-[#A3A7C0]" />
             </span>
           </button>
 
-          {/* Prominent Primary Gradient CTA when live Host room is detected */}
+          {/* Prominent Warm Coral 3D CTA when live room detected */}
           {detectedOriginHost && (
             <button
               type="button"
@@ -169,30 +165,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   ensureName()
                 )
               }
-              className="w-full rounded-2xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-105 active:scale-[0.99] py-3.5 px-4 text-slate-950 transition cursor-pointer disabled:opacity-60 flex flex-col items-center justify-center gap-0.5"
+              className="w-full rounded-2xl btn-3d-coral py-3.5 px-4 flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-60"
             >
-              <span className="text-sm font-semibold">Join Live Room</span>
-              <span className="text-[11px] font-mono opacity-80">
+              <span className="text-base font-bold">Join Room</span>
+              <span className="text-[11px] font-mono opacity-85">
                 {detectedOriginHost.host}:{detectedOriginHost.httpPort}
               </span>
             </button>
           )}
 
-          {/* 2×2 Mode Bento Grid — calm dark elevated surfaces, single-accent hierarchy */}
+          {/* 2×2 Warm Tactile Play Mode Cards */}
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               disabled={isBusy}
               onClick={() => onHost(ensureName())}
-              className="rounded-2xl bg-[#111622] border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#161C2C] active:scale-[0.98] p-4 text-left flex flex-col gap-3 transition cursor-pointer disabled:opacity-60"
+              className="rounded-3xl bg-[#242636] border border-white/[0.08] border-b-4 border-b-[#151621] hover:bg-[#2E3144] active:border-b active:translate-y-[2px] p-4 text-left flex flex-col gap-3 transition cursor-pointer disabled:opacity-60"
             >
-              <div className="h-10 w-10 rounded-xl bg-cyan-500/15 text-cyan-300 flex items-center justify-center">
+              <div className="h-11 w-11 rounded-2xl bg-[#FF6B4A]/18 text-[#FF8A70] flex items-center justify-center">
                 <Radio className="h-5 w-5" />
               </div>
               <div className="space-y-0.5">
-                <div className="text-[14px] font-semibold text-white">Host LAN Room</div>
-                <div className="text-[11px] text-slate-400 leading-snug">
-                  Create room &amp; QR code
+                <div className="text-[15px] font-bold text-[#F5F6FA]">Host Party</div>
+                <div className="text-xs text-[#A3A7C0] leading-snug">
+                  Create room &amp; QR
                 </div>
               </div>
             </button>
@@ -201,15 +197,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => setJoinOpen(true)}
-              className="rounded-2xl bg-[#111622] border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#161C2C] active:scale-[0.98] p-4 text-left flex flex-col gap-3 transition cursor-pointer disabled:opacity-60"
+              className="rounded-3xl bg-[#242636] border border-white/[0.08] border-b-4 border-b-[#151621] hover:bg-[#2E3144] active:border-b active:translate-y-[2px] p-4 text-left flex flex-col gap-3 transition cursor-pointer disabled:opacity-60"
             >
-              <div className="h-10 w-10 rounded-xl bg-indigo-500/15 text-indigo-300 flex items-center justify-center">
+              <div className="h-11 w-11 rounded-2xl bg-[#6384F5]/18 text-[#8EA6FA] flex items-center justify-center">
                 <Link2 className="h-5 w-5" />
               </div>
               <div className="space-y-0.5">
-                <div className="text-[14px] font-semibold text-white">Join by IP</div>
-                <div className="text-[11px] text-slate-400 leading-snug">
-                  Enter host IP:Port
+                <div className="text-[15px] font-bold text-[#F5F6FA]">Join Room</div>
+                <div className="text-xs text-[#A3A7C0] leading-snug">
+                  Enter code / IP
                 </div>
               </div>
             </button>
@@ -218,15 +214,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => onPassAndPlay(ensureName())}
-              className="rounded-2xl bg-[#111622] border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#161C2C] active:scale-[0.98] p-4 text-left flex flex-col gap-3 transition cursor-pointer disabled:opacity-60"
+              className="rounded-3xl bg-[#242636] border border-white/[0.08] border-b-4 border-b-[#151621] hover:bg-[#2E3144] active:border-b active:translate-y-[2px] p-4 text-left flex flex-col gap-3 transition cursor-pointer disabled:opacity-60"
             >
-              <div className="h-10 w-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center">
+              <div className="h-11 w-11 rounded-2xl bg-[#F4B740]/18 text-[#F7CA63] flex items-center justify-center">
                 <Smartphone className="h-5 w-5" />
               </div>
               <div className="space-y-0.5">
-                <div className="text-[14px] font-semibold text-white">Pass &amp; Play</div>
-                <div className="text-[11px] text-slate-400 leading-snug">
-                  Play on 1 device
+                <div className="text-[15px] font-bold text-[#F5F6FA]">Pass &amp; Play</div>
+                <div className="text-xs text-[#A3A7C0] leading-snug">
+                  Share 1 phone
                 </div>
               </div>
             </button>
@@ -235,98 +231,82 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => onSolo(ensureName())}
-              className="rounded-2xl bg-[#111622] border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#161C2C] active:scale-[0.98] p-4 text-left flex flex-col gap-3 transition cursor-pointer disabled:opacity-60"
+              className="rounded-3xl bg-[#242636] border border-white/[0.08] border-b-4 border-b-[#151621] hover:bg-[#2E3144] active:border-b active:translate-y-[2px] p-4 text-left flex flex-col gap-3 transition cursor-pointer disabled:opacity-60"
             >
-              <div className="h-10 w-10 rounded-xl bg-violet-500/15 text-violet-300 flex items-center justify-center">
+              <div className="h-11 w-11 rounded-2xl bg-[#34C77B]/18 text-[#63D99B] flex items-center justify-center">
                 <Bot className="h-5 w-5" />
               </div>
               <div className="space-y-0.5">
-                <div className="text-[14px] font-semibold text-white">Solo vs Bots</div>
-                <div className="text-[11px] text-slate-400 leading-snug">
-                  Instant offline match
+                <div className="text-[15px] font-bold text-[#F5F6FA]">Play vs Bots</div>
+                <div className="text-xs text-[#A3A7C0] leading-snug">
+                  Quick solo match
                 </div>
               </div>
             </button>
           </div>
         </div>
 
-        {/* Minimal Footer */}
-        <div className="text-center text-[11px] text-slate-500">
-          Zero internet · Zero accounts · Local Wi-Fi or Hotspot
+        {/* Cozy Minimal Footer */}
+        <div className="text-center text-xs text-[#8589A6]">
+          No internet needed · Same Wi-Fi or Hotspot
         </div>
       </div>
 
-      {/* Progressive-Disclosure Join Room Modal */}
-      {joinOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4 animate-fade-in"
-          onClick={() => setJoinOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Join Room by IP"
-        >
-          <form
-            onSubmit={handleJoinSubmit}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-[420px] rounded-t-3xl sm:rounded-3xl bg-[#0F1420] border border-white/[0.1] shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 animate-sheet-up"
+      {/* Join Room Modal (Portal ModalShell) */}
+      <ModalShell
+        open={joinOpen}
+        title="Join Room"
+        subtitle="Enter the address shown on the Host QR"
+        icon={
+          <div className="h-10 w-10 rounded-xl bg-[#6384F5]/18 text-[#8EA6FA] flex items-center justify-center">
+            <Link2 className="h-5 w-5" />
+          </div>
+        }
+        onClose={() => setJoinOpen(false)}
+        footer={
+          <button
+            type="submit"
+            form="join-room-form"
+            disabled={isBusy}
+            className="w-full rounded-2xl btn-3d-coral py-3 text-sm cursor-pointer disabled:opacity-60"
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-white tracking-tight">Join by IP</h3>
-                <p className="text-xs text-slate-400">Type the address shown on the Host QR</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setJoinOpen(false)}
-                aria-label="Close join modal"
-                className="h-9 w-9 rounded-xl bg-[#161D2D] border border-white/[0.08] hover:border-white/[0.18] text-slate-300 flex items-center justify-center cursor-pointer transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            {isBusy ? 'Connecting…' : 'Join Now'}
+          </button>
+        }
+      >
+        <form id="join-room-form" onSubmit={handleJoinSubmit} className="space-y-3">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-[#C6CAE0]">
+              Host Address
+            </label>
+            <input
+              type="text"
+              autoFocus
+              placeholder="192.168.43.1:8080"
+              value={joinInput}
+              onChange={(e) => setJoinInput(e.target.value)}
+              className="w-full rounded-xl bg-[#1A1B26] border border-white/[0.1] focus:border-[#FF6B4A] focus:outline-none px-3.5 py-2.5 text-sm font-mono text-white placeholder:text-[#6E728E]"
+            />
+          </div>
 
-            <div className="space-y-2">
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Host IP Address &amp; Port
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="192.168.43.1:8080"
-                  value={joinInput}
-                  onChange={(e) => setJoinInput(e.target.value)}
-                  className="flex-1 rounded-xl bg-[#0A0D15] border border-white/[0.1] focus:border-cyan-400 focus:outline-none px-3.5 py-2.5 text-sm font-mono text-white placeholder:text-slate-600"
-                />
-                <button
-                  type="submit"
-                  disabled={isBusy}
-                  className="rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-105 text-slate-950 px-5 py-2.5 text-sm font-semibold transition cursor-pointer disabled:opacity-60"
-                >
-                  {isBusy ? '...' : 'Go'}
-                </button>
-              </div>
-            </div>
+          {lastRoom && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => {
+                setJoinOpen(false);
+                onJoin(lastRoom.host, lastRoom.httpPort, lastRoom.wsPort, ensureName());
+              }}
+              className="w-full flex items-center justify-center gap-2 rounded-xl btn-3d-surface py-2.5 text-xs cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-[#F4B740]" />
+              <span>Reconnect:</span>
+              <span className="font-mono text-white">{lastRoom.host}:{lastRoom.httpPort}</span>
+            </button>
+          )}
+        </form>
+      </ModalShell>
 
-            {lastRoom && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => {
-                  setJoinOpen(false);
-                  onJoin(lastRoom.host, lastRoom.httpPort, lastRoom.wsPort, ensureName());
-                }}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#111622] border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#161C2C] py-2.5 text-xs font-medium text-slate-200 transition cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5 text-cyan-300" />
-                Quick Reconnect: <span className="font-mono text-white">{lastRoom.host}:{lastRoom.httpPort}</span>
-              </button>
-            )}
-          </form>
-        </div>
-      )}
-
-      {/* Profile Bottom Sheet / Modal */}
       <ProfileModal
         open={profileOpen}
         profile={profile}
@@ -334,7 +314,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onClose={() => setProfileOpen(false)}
       />
 
-      {/* Settings Bottom Sheet / Modal */}
       {prefs && onUpdatePrefs && (
         <SettingsModal
           open={settingsOpen}

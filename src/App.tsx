@@ -54,6 +54,8 @@ export const App: React.FC = () => {
           recents={arcade.recents}
           serverInfo={arcade.serverInfo}
           keepScreenOn={arcade.prefs.keepScreenOn}
+          prefs={arcade.prefs}
+          onUpdatePrefs={arcade.updatePrefs}
           onToggleKeepScreenOn={() =>
             arcade.updatePrefs({ keepScreenOn: !arcade.prefs.keepScreenOn })
           }
@@ -142,7 +144,7 @@ export const App: React.FC = () => {
       : arcade.roomView.phase;
 
   return (
-    <div className="min-h-full w-full bg-[#0B0E14] text-slate-100 flex flex-col overflow-x-hidden">
+    <div className="min-h-full w-full bg-[#1A1B26] text-[#F3F4F8] flex flex-col overflow-x-hidden">
       <BossKeyOverlay
         active={arcade.bossKeyActive}
         onDismiss={() => arcade.setBossKeyActive(false)}

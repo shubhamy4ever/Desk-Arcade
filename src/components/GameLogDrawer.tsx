@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bug, Check, Copy, Gauge, ScrollText, Trash2, X } from 'lucide-react';
+import { Bug, Check, Copy, Gauge, ScrollText, Trash2 } from 'lucide-react';
 import { loadPreferences, savePreferences } from '../network/storage';
 import { useGameStore } from '../store/gameStore';
 import type { GameLogEntry } from '../types/protocol';
 import { systemLog, type SystemLogEntry, type SystemLogLevel } from '../utils/systemLog';
+import { ModalShell } from './ModalShell';
 
 interface GameLogDrawerProps {
   open: boolean;
@@ -24,19 +25,19 @@ function formatClock(timestamp: number): string {
 }
 
 const MATCH_TONE_CLASS: Record<NonNullable<GameLogEntry['tone']>, string> = {
-  neutral: 'border-slate-800/80 bg-slate-900/60 text-slate-200',
-  info: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-100',
-  warning: 'border-amber-500/35 bg-amber-500/10 text-amber-100',
-  danger: 'border-rose-500/40 bg-rose-500/12 text-rose-100',
-  success: 'border-emerald-500/40 bg-emerald-500/12 text-emerald-100',
+  neutral: 'border-white/[0.06] bg-[#1A1B26] text-[#E2E4F0]',
+  info: 'border-[#6384F5]/30 bg-[#6384F5]/12 text-[#DCE4FF]',
+  warning: 'border-[#F4B740]/35 bg-[#F4B740]/12 text-[#FFE8B6]',
+  danger: 'border-[#E85D75]/40 bg-[#E85D75]/15 text-[#FFD6DF]',
+  success: 'border-[#34C77B]/40 bg-[#34C77B]/15 text-[#D2F8E4]',
 };
 
 const SYS_LEVEL_CLASS: Record<SystemLogLevel, string> = {
-  info: 'border-slate-800/80 bg-slate-900/60 text-slate-300',
-  net: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-200',
-  bot: 'border-violet-500/30 bg-violet-500/10 text-violet-200',
-  warn: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
-  error: 'border-rose-500/45 bg-rose-500/15 text-rose-200',
+  info: 'border-white/[0.06] bg-[#1A1B26] text-[#C6CAE0]',
+  net: 'border-[#2FB8AC]/35 bg-[#2FB8AC]/12 text-[#CCF2EE]',
+  bot: 'border-[#9B7BF7]/35 bg-[#9B7BF7]/12 text-[#E4DCFF]',
+  warn: 'border-[#F4B740]/40 bg-[#F4B740]/12 text-[#FFE8B6]',
+  error: 'border-[#E85D75]/45 bg-[#E85D75]/15 text-[#FFD6DF]',
 };
 
 export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
@@ -53,16 +54,16 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
   );
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showFpsMeter = useGameStore((s) => s.showFpsMeter);
+  const setShowFpsMeter = useGameStore((s) => s.setShowFpsMeter);
+  const matchEndRef = useRef<HTMLDivElement | null>(null);
+  const sysEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
-  const showFpsMeter = useGameStore((s) => s.showFpsMeter);
-  const setShowFpsMeter = useGameStore((s) => s.setShowFpsMeter);
-  const matchEndRef = useRef<HTMLDivElement | null>(null);
-  const sysEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open || tab !== 'system') return;
@@ -79,14 +80,11 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
     }
   }, [open, tab, entries.length, sysEntries.length]);
 
-  if (!open) return null;
-
   const handleCopy = async () => {
     const text =
       tab === 'match'
-        ? entries
-            .map((e) => `[${formatClock(e.timestamp)}] ${e.text}`)
-            .join('\n') || 'No match log entries yet.'
+        ? entries.map((e) => `[${formatClock(e.timestamp)}] ${e.text}`).join('\n') ||
+          'No match log entries yet.'
         : systemLog.formatAsText({ roomCode, ip: serverIp, gameId });
     try {
       await navigator.clipboard.writeText(text);
@@ -103,86 +101,68 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
     copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
   };
 
-  const handleClearSystem = () => {
-    systemLog.clear();
-  };
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col justify-end sm:items-end sm:justify-start bg-black/60 animate-fade-in"
-      onClick={onClose}
+    <ModalShell
+      open={open}
+      title="Match Activity"
+      subtitle={`Room #${roomCode || 'local'} · ${serverIp || 'offline'}`}
+      icon={
+        <div className="h-10 w-10 rounded-xl bg-[#2E3144] text-[#F4B740] flex items-center justify-center">
+          <ScrollText className="h-5 w-5" />
+        </div>
+      }
+      onClose={onClose}
+      footer={
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="flex-1 rounded-2xl btn-3d-surface py-2.5 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-[#34C77B]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? 'Copied!' : 'Copy Logs'}
+          </button>
+          {tab === 'system' && (
+            <button
+              type="button"
+              onClick={() => systemLog.clear()}
+              className="rounded-2xl bg-[#3C2029] border border-[#E85D75]/40 px-4 py-2.5 text-xs font-semibold text-[#FFD6DF] flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
+        </div>
+      }
     >
-      <div
-        className="w-full sm:w-[420px] sm:mt-14 sm:mr-3 max-h-[70vh] sm:max-h-[78vh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-slate-700/80 bg-[#0F141D] shadow-2xl overflow-hidden animate-sheet-up"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800/90 shrink-0">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setTab('match')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-black transition cursor-pointer ${
-                tab === 'match'
-                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-                  : 'text-slate-400 hover:text-white border border-transparent'
-              }`}
-            >
-              <ScrollText className="h-3.5 w-3.5" />
-              Match ({entries.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('system')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-black transition cursor-pointer ${
-                tab === 'system'
-                  ? 'bg-violet-500/20 text-violet-200 border border-violet-400/50'
-                  : 'text-slate-400 hover:text-white border border-transparent'
-              }`}
-            >
-              <Bug className="h-3.5 w-3.5" />
-              Debug ({sysEntries.length})
-            </button>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleCopy}
-              title="Copy logs"
-              className="rounded-lg px-2 py-1 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-slate-800 inline-flex items-center gap-1 transition cursor-pointer"
-            >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-            {tab === 'system' && (
-              <button
-                type="button"
-                onClick={handleClearSystem}
-                title="Clear debug logs"
-                className="rounded-lg p-1.5 text-slate-400 hover:text-rose-300 hover:bg-slate-800 transition cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close logs drawer"
-              className="rounded-lg p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+      <div className="space-y-3">
+        {/* Segmented Tab Bar */}
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#1A1B26] p-1 border border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => setTab('match')}
+            className={`rounded-lg py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              tab === 'match' ? 'bg-[#2E3144] text-white' : 'text-[#A3A7C0] hover:text-white'
+            }`}
+          >
+            <ScrollText className="h-3.5 w-3.5" />
+            Match ({entries.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('system')}
+            className={`rounded-lg py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              tab === 'system' ? 'bg-[#2E3144] text-white' : 'text-[#A3A7C0] hover:text-white'
+            }`}
+          >
+            <Bug className="h-3.5 w-3.5" />
+            Debug ({sysEntries.length})
+          </button>
         </div>
 
-        {/* Meta strip for Debug tab */}
         {tab === 'system' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-slate-800/70 bg-slate-950/70 text-[10px] font-mono text-slate-400">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span>Room: {roomCode || 'local'}</span>
-              <span>IP: {serverIp || 'offline'}</span>
-              <span>Game: {gameId || 'lobby'}</span>
-            </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#1A1B26] border border-white/[0.06] px-3 py-2 text-[11px] font-mono text-[#A3A7C0]">
+            <span>Game: {gameId || 'lobby'}</span>
             <button
               type="button"
               onClick={() => {
@@ -191,23 +171,23 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
                 const prefs = loadPreferences();
                 savePreferences({ ...prefs, showFpsMeter: next });
               }}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
                 showFpsMeter
-                  ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
-                  : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+                  ? 'border-[#34C77B]/60 bg-[#34C77B]/15 text-[#D2F8E4]'
+                  : 'border-white/[0.1] bg-[#2E3144] text-[#C6CAE0]'
               }`}
             >
               <Gauge className="h-3 w-3" />
-              FPS {showFpsMeter ? 'ON' : 'OFF'}
+              FPS {showFpsMeter ? 'On' : 'Off'}
             </button>
           </div>
         )}
 
-        {/* Log List */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+        {/* Log Feed */}
+        <div className="space-y-1.5 min-h-[160px]">
           {tab === 'match' ? (
             entries.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-500">
+              <div className="py-10 text-center text-xs text-[#7E829C]">
                 No match events yet — moves and scores appear here live.
               </div>
             ) : (
@@ -231,7 +211,7 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
                         )}
                         <span className="leading-snug break-words">{entry.text}</span>
                       </div>
-                      <span className="text-[10px] font-mono text-slate-500 shrink-0 mt-0.5">
+                      <span className="text-[10px] font-mono text-[#7E829C] shrink-0 mt-0.5 tabular-nums">
                         {formatClock(entry.timestamp)}
                       </span>
                     </div>
@@ -241,7 +221,7 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
               </>
             )
           ) : sysEntries.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-500">
+            <div className="py-10 text-center text-xs text-[#7E829C]">
               No diagnostic events yet.
             </div>
           ) : (
@@ -255,7 +235,7 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
                     <span>
                       [{entry.level}] {entry.source}
                     </span>
-                    <span>{formatClock(entry.timestamp)}</span>
+                    <span className="tabular-nums">{formatClock(entry.timestamp)}</span>
                   </div>
                   <div className="break-words leading-snug">{entry.message}</div>
                 </div>
@@ -265,6 +245,6 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 });
