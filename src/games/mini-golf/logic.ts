@@ -1,37 +1,59 @@
+import { MINIGOLF_HOLES, type MiniGolfRect } from '../../data/minigolf-holes';
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
-export interface GolfHole {
-  name: string;
-  tee: { x: number; y: number };
-  cup: { x: number; y: number };
-  wall?: { x: number; y: number; w: number; h: number };
+export interface MiniGolfConfig {
+  holeCount: 3 | 5;
 }
 
-export const GOLF_HOLES: GolfHole[] = [
-  { name: 'Warmup Green', tee: { x: 60, y: 120 }, cup: { x: 260, y: 120 } },
-  { name: 'Center Pillar', tee: { x: 55, y: 180 }, cup: { x: 265, y: 60 }, wall: { x: 145, y: 75, w: 28, h: 95 } },
-  { name: 'Bank Shot Alley', tee: { x: 60, y: 60 }, cup: { x: 260, y: 185 }, wall: { x: 120, y: 120, w: 90, h: 20 } },
-  { name: 'Dogleg Bend', tee: { x: 55, y: 195 }, cup: { x: 260, y: 55 }, wall: { x: 100, y: 105, w: 120, h: 18 } },
-  { name: 'Final Cup', tee: { x: 50, y: 120 }, cup: { x: 270, y: 120 }, wall: { x: 150, y: 40, w: 18, h: 110 } },
-];
+export const DEFAULT_MINIGOLF_CONFIG: MiniGolfConfig = { holeCount: 3 };
+
+export interface GolfPlayer {
+  id: string;
+  nickname: string;
+  color: string;
+  emoji: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  lastX: number;
+  lastY: number;
+  strokes: number;
+  totalStrokes: number;
+  sunk: boolean;
+}
 
 export interface MiniGolfState {
+  config: MiniGolfConfig;
   holeIndex: number;
-  maxHoles: number;
-  players: Array<{ id: string; nickname: string; color: string; emoji: string; x: number; y: number; strokes: number; totalStrokes: number; sunk: boolean }>;
-  turnIndex: number;
+  players: GolfPlayer[];
+  simTimeMs: number;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
 }
 
-export type MiniGolfAction = { type: 'PUTT'; angle: number; power: number }; // power 0.2..1.0
+export type MiniGolfAction =
+  | { type: 'PUTT'; angle: number; power: number }
+  | { type: 'STEP_SIM'; dtMs?: number };
 
-export function createInitialMiniGolfState(roomPlayers: RoomPlayer[]): MiniGolfState {
-  const hole = GOLF_HOLES[0];
+const W = 320;
+const H = 240;
+const MAX_STROKES = 8;
+
+function inRect(x: number, y: number, r: MiniGolfRect): boolean {
+  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+}
+
+export function createInitialMiniGolfState(
+  roomPlayers: RoomPlayer[],
+  config: MiniGolfConfig = DEFAULT_MINIGOLF_CONFIG
+): MiniGolfState {
+  const safe: MiniGolfConfig = { holeCount: config?.holeCount === 5 ? 5 : 3 };
+  const hole = MINIGOLF_HOLES[0];
   return {
+    config: safe,
     holeIndex: 0,
-    maxHoles: 3,
     players: roomPlayers.slice(0, 4).map((p) => ({
       id: p.playerId,
       nickname: p.nickname,
@@ -39,15 +61,116 @@ export function createInitialMiniGolfState(roomPlayers: RoomPlayer[]): MiniGolfS
       emoji: p.emoji,
       x: hole.tee.x,
       y: hole.tee.y,
+      vx: 0,
+      vy: 0,
+      lastX: hole.tee.x,
+      lastY: hole.tee.y,
       strokes: 0,
       totalStrokes: 0,
       sunk: false,
     })),
-    turnIndex: 0,
-    lastBanner: `Hole 1: ${hole.name} — Aim & putt toward the glowing cup!`,
+    simTimeMs: 0,
+    lastBanner: `Hole 1/${safe.holeCount}: ${hole.name} — Simultaneous drag-to-putt!`,
     winnerId: null,
     seq: 0,
   };
+}
+
+function stepGolf(state: MiniGolfState, dtMs: number): MiniGolfState {
+  const dt = Math.max(8, Math.min(80, dtMs));
+  const simTimeMs = state.simTimeMs + dt;
+  const subDt = dt / 1000 / 3;
+  const hole = MINIGOLF_HOLES[state.holeIndex];
+  const gateY = hole.gate ? hole.gate.y + Math.sin((simTimeMs / 1000) * hole.gate.speed) * hole.gate.ampY : 0;
+  let banner = state.lastBanner;
+
+  const players = state.players.map((orig) => {
+    if (orig.sunk) return orig;
+    const p = { ...orig };
+    for (let s = 0; s < 3; s++) {
+      if (Math.hypot(p.vx, p.vy) < 4) { p.vx = 0; p.vy = 0; break; }
+      p.x += p.vx * subDt;
+      p.y += p.vy * subDt;
+
+      if (p.x < 14) { p.x = 14; p.vx = Math.abs(p.vx) * 0.82; }
+      if (p.x > W - 14) { p.x = W - 14; p.vx = -Math.abs(p.vx) * 0.82; }
+      if (p.y < 14) { p.y = 14; p.vy = Math.abs(p.vy) * 0.82; }
+      if (p.y > H - 14) { p.y = H - 14; p.vy = -Math.abs(p.vy) * 0.82; }
+
+      for (const w of hole.walls) {
+        if (inRect(p.x, p.y, w)) { p.vx = -p.vx * 0.8; p.vy = -p.vy * 0.8; }
+      }
+      if (hole.gate && inRect(p.x, p.y, { ...hole.gate, y: gateY })) {
+        p.vx = -p.vx * 0.82;
+      }
+
+      if (hole.boost && inRect(p.x, p.y, hole.boost)) {
+        p.vx += hole.boost.fx * 180 * subDt;
+        p.vy += hole.boost.fy * 180 * subDt;
+      }
+      const friction = hole.sand.some((sr) => inRect(p.x, p.y, sr)) ? 0.03 : 0.25;
+      const damp = Math.pow(friction, subDt);
+      p.vx *= damp;
+      p.vy *= damp;
+
+      if (hole.water.some((wr) => inRect(p.x, p.y, wr))) {
+        p.x = p.lastX;
+        p.y = p.lastY;
+        p.vx = 0;
+        p.vy = 0;
+        p.strokes = Math.min(MAX_STROKES, p.strokes + 1);
+        p.totalStrokes += 1;
+        banner = `💦 ${p.nickname} splashed in water (+1 penalty)!`;
+        break;
+      }
+
+      // Cup capture when speed reasonable
+      const dCup = Math.hypot(p.x - hole.cup.x, p.y - hole.cup.y);
+      if (dCup <= 15 && Math.hypot(p.vx, p.vy) < 220) {
+        p.x = hole.cup.x;
+        p.y = hole.cup.y;
+        p.vx = 0;
+        p.vy = 0;
+        p.sunk = true;
+        banner = `⛳ ${p.nickname} sank it in ${p.strokes}!`;
+        break;
+      }
+    }
+    if (!p.sunk && p.strokes >= MAX_STROKES && Math.hypot(p.vx, p.vy) < 5) {
+      p.sunk = true;
+    }
+    return p;
+  });
+
+  if (players.every((p) => p.sunk)) {
+    if (state.holeIndex + 1 >= state.config.holeCount) {
+      const winnerId = [...players].sort((a, b) => a.totalStrokes - b.totalStrokes)[0].id;
+      return {
+        ...state,
+        players,
+        simTimeMs,
+        winnerId,
+        lastBanner: `🏆 ${players.find((p) => p.id === winnerId)?.nickname} wins Mini Golf!`,
+        seq: state.seq + 1,
+      };
+    }
+    const nextIdx = state.holeIndex + 1;
+    const nh = MINIGOLF_HOLES[nextIdx];
+    return {
+      ...state,
+      holeIndex: nextIdx,
+      players: players.map((p) => ({
+        ...p,
+        x: nh.tee.x, y: nh.tee.y, lastX: nh.tee.x, lastY: nh.tee.y,
+        vx: 0, vy: 0, strokes: 0, sunk: false,
+      })),
+      simTimeMs,
+      lastBanner: `Hole ${nextIdx + 1}/${state.config.holeCount}: ${nh.name}!`,
+      seq: state.seq + 1,
+    };
+  }
+
+  return { ...state, players, simTimeMs, lastBanner: banner, seq: state.seq + 1 };
 }
 
 export function reduceMiniGolf(
@@ -56,101 +179,20 @@ export function reduceMiniGolf(
   senderPlayerId: string
 ): { state: MiniGolfState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
-  const cur = state.players[state.turnIndex];
-  if (!cur || cur.id !== senderPlayerId) return { state, error: 'Not your turn.' };
-
-  const hole = GOLF_HOLES[state.holeIndex];
+  if (action.type === 'STEP_SIM') return { state: stepGolf(state, action.dtMs ?? 33.33) };
+  const idx = state.players.findIndex((p) => p.id === senderPlayerId);
+  if (idx === -1) return { state, error: 'Unknown player.' };
+  const players = state.players.map((p) => ({ ...p }));
+  const me = players[idx];
+  if (me.sunk) return { state };
   const power = Math.max(0.2, Math.min(1, action.power));
-  const distMove = power * 185;
-  let nx = cur.x + Math.cos(action.angle) * distMove;
-  let ny = cur.y + Math.sin(action.angle) * distMove;
-
-  // Bank off borders
-  if (nx < 16) nx = 32 - nx;
-  if (nx > 304) nx = 608 - nx;
-  if (ny < 16) ny = 32 - ny;
-  if (ny > 224) ny = 448 - ny;
-  nx = Math.max(16, Math.min(304, nx));
-  ny = Math.max(16, Math.min(224, ny));
-
-  // Simple wall deflection
-  if (hole.wall) {
-    const w = hole.wall;
-    if (nx > w.x - 8 && nx < w.x + w.w + 8 && ny > w.y - 8 && ny < w.y + w.h + 8) {
-      nx = cur.x + Math.cos(action.angle) * (distMove * 0.35);
-      ny = cur.y + Math.sin(action.angle) * (distMove * 0.35);
-    }
-  }
-
-  const sunk = Math.hypot(nx - hole.cup.x, ny - hole.cup.y) <= 22 || cur.strokes + 1 >= 5;
-  let players = state.players.map((p, i) =>
-    i === state.turnIndex
-      ? {
-          ...p,
-          x: sunk ? hole.cup.x : nx,
-          y: sunk ? hole.cup.y : ny,
-          strokes: p.strokes + 1,
-          totalStrokes: p.totalStrokes + 1,
-          sunk,
-        }
-      : p
-  );
-
-  const allSunk = players.every((p) => p.sunk);
-  if (allSunk) {
-    if (state.holeIndex + 1 >= state.maxHoles) {
-      const winnerId = [...players].sort((a, b) => a.totalStrokes - b.totalStrokes)[0].id;
-      return {
-        state: {
-          ...state,
-          players,
-          winnerId,
-          lastBanner: `🏆 ${players.find((p) => p.id === winnerId)?.nickname} wins Mini Golf!`,
-          seq: state.seq + 1,
-        },
-      };
-    }
-    const nextHoleIdx = state.holeIndex + 1;
-    const nextHole = GOLF_HOLES[nextHoleIdx];
-    players = players.map((p) => ({
-      ...p,
-      x: nextHole.tee.x,
-      y: nextHole.tee.y,
-      strokes: 0,
-      sunk: false,
-    }));
-    return {
-      state: {
-        ...state,
-        holeIndex: nextHoleIdx,
-        players,
-        turnIndex: 0,
-        lastBanner: `Hole ${nextHoleIdx + 1}: ${nextHole.name}!`,
-        seq: state.seq + 1,
-      },
-    };
-  }
-
-  let nextTurn = state.turnIndex;
-  for (let i = 1; i <= players.length; i++) {
-    const idx = (state.turnIndex + i) % players.length;
-    if (!players[idx].sunk) {
-      nextTurn = idx;
-      break;
-    }
-  }
-
-  return {
-    state: {
-      ...state,
-      players,
-      turnIndex: nextTurn,
-      lastBanner: sunk
-        ? `⛳ ${cur.nickname} sank it in ${cur.strokes + 1} strokes!`
-        : `${cur.nickname} putted (stroke #${cur.strokes + 1})`,
-      seq: state.seq + 1,
-    },
-  };
+  me.lastX = me.x;
+  me.lastY = me.y;
+  me.vx = Math.cos(action.angle) * (power * 340);
+  me.vy = Math.sin(action.angle) * (power * 340);
+  me.strokes += 1;
+  me.totalStrokes += 1;
+  return { state: stepGolf({ ...state, players }, 33) };
 }
 
 export function getMiniGolfBotAction(
@@ -158,20 +200,21 @@ export function getMiniGolfBotAction(
   botId: string,
   difficulty: BotDifficulty = 'normal'
 ): MiniGolfAction | null {
-  if (state.winnerId || state.players[state.turnIndex]?.id !== botId) return null;
-  const me = state.players[state.turnIndex];
-  const cup = GOLF_HOLES[state.holeIndex].cup;
+  if (state.winnerId) return null;
+  const me = state.players.find((p) => p.id === botId);
+  if (!me || me.sunk) return { type: 'STEP_SIM', dtMs: 60 };
+  if (Math.hypot(me.vx, me.vy) > 10) return { type: 'STEP_SIM', dtMs: 60 };
+  const cup = MINIGOLF_HOLES[state.holeIndex].cup;
   const ang = Math.atan2(cup.y - me.y, cup.x - me.x);
   const d = Math.hypot(cup.x - me.x, cup.y - me.y);
-  const jitter = difficulty === 'smart' ? 0.05 : difficulty === 'normal' ? 0.18 : 0.35;
+  const jitter = difficulty === 'smart' ? 0.05 : difficulty === 'normal' ? 0.16 : 0.34;
   return {
     type: 'PUTT',
     angle: ang + (Math.random() - 0.5) * jitter,
-    power: Math.max(0.25, Math.min(1, d / 185)),
+    power: Math.max(0.28, Math.min(0.95, d / 230)),
   };
 }
 
 export function projectMiniGolf(state: MiniGolfState) {
   return state;
 }
-

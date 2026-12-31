@@ -1,22 +1,25 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
 export interface PoolConfig {
-  rackSize: 7 | 15;
+  mode: 'color-pool' | '8-ball-7';
 }
 
-export const DEFAULT_POOL_CONFIG: PoolConfig = { rackSize: 7 };
+export const DEFAULT_POOL_CONFIG: PoolConfig = { mode: 'color-pool' };
 
 export interface PoolBall {
-  id: number; // 0 = cue, 8 = eight-ball, odd/even = solids/stripes
+  id: number; // 0 = cue
+  ownerId: string | null; // playerId in color-pool mode
+  color: string;
   x: number;
   y: number;
-  color: string;
+  vx: number;
+  vy: number;
   potted: boolean;
 }
 
 export interface PoolState {
   config: PoolConfig;
-  players: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; potted: number }>;
+  players: Array<{ id: string; nickname: string; color: string; emoji: string; potted: number; targetCount: number }>;
   balls: PoolBall[];
   turnIndex: number;
   lastBanner: string;
@@ -26,51 +29,75 @@ export interface PoolState {
 
 export type PoolAction = { type: 'SHOOT'; angle: number; power: number };
 
+const W = 320;
+const H = 200;
 const POCKETS = [
-  { x: 16, y: 16 },
-  { x: 160, y: 12 },
-  { x: 304, y: 16 },
-  { x: 16, y: 184 },
-  { x: 160, y: 188 },
-  { x: 304, y: 184 },
+  { x: 16, y: 16 }, { x: 160, y: 12 }, { x: 304, y: 16 },
+  { x: 16, y: 184 }, { x: 160, y: 188 }, { x: 304, y: 184 },
 ];
 
 export function createInitialPoolState(
   roomPlayers: RoomPlayer[],
   config: PoolConfig = DEFAULT_POOL_CONFIG
 ): PoolState {
-  const safe = { ...DEFAULT_POOL_CONFIG, ...config };
-  const rackCount = safe.rackSize === 15 ? 15 : 7;
-  const palette = ['#FACC15', '#3B82F6', '#EF4444', '#A855F7', '#F97316', '#22C55E', '#EC4899'];
-  const balls: PoolBall[] = [{ id: 0, x: 75, y: 100, color: '#F8FAFC', potted: false }];
-  let n = 1;
-  const rows = rackCount === 15 ? 5 : 4;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c <= r; c++) {
-      if (balls.length > rackCount) break;
-      const isEight = balls.length === Math.ceil(rackCount / 2);
+  const safe: PoolConfig = { mode: config?.mode === '8-ball-7' ? '8-ball-7' : 'color-pool' };
+  const list = roomPlayers.slice(0, 4);
+  const players = list.map((p) => ({
+    id: p.playerId,
+    nickname: p.nickname,
+    color: p.color,
+    emoji: p.emoji,
+    potted: 0,
+    targetCount: safe.mode === '8-ball-7' ? 3 : 3,
+  }));
+
+  const balls: PoolBall[] = [{ id: 0, ownerId: null, color: '#F8FAFC', x: 74, y: 100, vx: 0, vy: 0, potted: false }];
+  let ballId = 1;
+  if (safe.mode === '8-ball-7') {
+    const pal = ['#FACC15', '#3B82F6', '#EF4444', '#A855F7', '#F97316', '#22C55E', '#EC4899'];
+    for (let i = 0; i < 7; i++) {
+      const col = i < 1 ? 0 : i < 3 ? 1 : i < 6 ? 2 : 3;
+      const row = i === 0 ? 0 : i < 3 ? i - 1.5 : i < 6 ? i - 4 : 0;
       balls.push({
-        id: isEight ? 8 : n++,
-        x: 215 + r * 20,
-        y: 100 + (c - r / 2) * 21,
-        color: isEight ? '#0F172A' : palette[(balls.length - 1) % palette.length],
+        id: i === 3 ? 8 : ballId++,
+        ownerId: null,
+        color: i === 3 ? '#0F172A' : pal[i],
+        x: 210 + col * 20,
+        y: 100 + row * 21,
+        vx: 0,
+        vy: 0,
+        potted: false,
+      });
+    }
+  } else {
+    // Authentic 2-4p Colour Pool: 3 balls per player!
+    const total = players.length * 3;
+    for (let i = 0; i < total; i++) {
+      const owner = players[i % players.length];
+      const col = Math.floor(i / 3);
+      const row = i % 3;
+      balls.push({
+        id: ballId++,
+        ownerId: owner.id,
+        color: owner.color,
+        x: 196 + col * 22,
+        y: 78 + row * 22,
+        vx: 0,
+        vy: 0,
         potted: false,
       });
     }
   }
+
   return {
     config: safe,
-    players: roomPlayers.slice(0, 4).map((p, i) => ({
-      id: p.playerId,
-      nickname: p.nickname,
-      color: p.color,
-      emoji: p.emoji,
-      team: (i % 2) as 0 | 1,
-      potted: 0,
-    })),
+    players,
     balls,
     turnIndex: 0,
-    lastBanner: `Quick ${rackCount}-Ball Rack — Aim the cue ball & sink coloured balls before the 8-ball!`,
+    lastBanner:
+      safe.mode === 'color-pool'
+        ? 'Colour Pool! Pocket all 3 of YOUR colour balls to win!'
+        : '8-Ball Rack! Pocket coloured balls, then sink the 8-ball!',
     winnerId: null,
     seq: 0,
   };
@@ -90,74 +117,104 @@ export function reducePool(
   const me = players[state.turnIndex];
   const cue = balls.find((b) => b.id === 0)!;
   const power = Math.max(0.25, Math.min(1, action.power));
-  const dx = Math.cos(action.angle);
-  const dy = Math.sin(action.angle);
+  cue.vx = Math.cos(action.angle) * (power * 460);
+  cue.vy = Math.sin(action.angle) * (power * 460);
 
-  // Move cue ball along aim line & detect first impacted object ball
-  let hitBall: PoolBall | null = null;
-  for (let step = 12; step <= 210 * power; step += 12) {
-    const cx = cue.x + dx * step;
-    const cy = cue.y + dy * step;
-    const found = balls.find((b) => b.id !== 0 && !b.potted && Math.hypot(b.x - cx, b.y - cy) < 22);
-    if (found) {
-      hitBall = found;
-      cue.x = Math.max(24, Math.min(296, cx - dx * 16));
-      cue.y = Math.max(24, Math.min(176, cy - dy * 16));
-      break;
+  let ownPotted = false;
+  let scratched = false;
+  let earlyEight = false;
+  let won = false;
+
+  // Deterministic sub-stepped elastic ball physics settling
+  const subDt = 0.016;
+  for (let step = 0; step < 90; step++) {
+    let anyMoving = false;
+    for (const b of balls) {
+      if (b.potted) continue;
+      b.x += b.vx * subDt;
+      b.y += b.vy * subDt;
+      b.vx *= 0.965;
+      b.vy *= 0.965;
+      if (Math.hypot(b.vx, b.vy) < 4) { b.vx = 0; b.vy = 0; }
+      else anyMoving = true;
+
+      if (b.x < 18) { b.x = 18; b.vx = Math.abs(b.vx) * 0.85; }
+      if (b.x > W - 18) { b.x = W - 18; b.vx = -Math.abs(b.vx) * 0.85; }
+      if (b.y < 18) { b.y = 18; b.vy = Math.abs(b.vy) * 0.85; }
+      if (b.y > H - 18) { b.y = H - 18; b.vy = -Math.abs(b.vy) * 0.85; }
+
+      if (POCKETS.some((pk) => Math.hypot(b.x - pk.x, b.y - pk.y) < 18)) {
+        if (b.id === 0) {
+          scratched = true;
+          b.x = 74; b.y = 100; b.vx = 0; b.vy = 0;
+        } else {
+          b.potted = true; b.vx = 0; b.vy = 0;
+          if (state.config.mode === 'color-pool') {
+            if (b.ownerId === me.id) ownPotted = true;
+            const owner = players.find((pl) => pl.id === b.ownerId);
+            if (owner) owner.potted += 1;
+          } else if (b.id === 8) {
+            const left = balls.filter((ob) => ob.id !== 0 && ob.id !== 8 && !ob.potted);
+            if (left.length === 0) won = true;
+            else earlyEight = true;
+          } else {
+            ownPotted = true;
+            me.potted += 1;
+          }
+        }
+      }
     }
-  }
-  if (!hitBall) {
-    cue.x = Math.max(24, Math.min(296, cue.x + dx * 120 * power));
-    cue.y = Math.max(24, Math.min(176, cue.y + dy * 120 * power));
-    return {
-      state: {
-        ...state,
-        balls,
-        players,
-        turnIndex: (state.turnIndex + 1) % players.length,
-        lastBanner: `${me.nickname} missed the rack.`,
-        seq: state.seq + 1,
-      },
-    };
+    // Pairwise elastic collisions
+    for (let i = 0; i < balls.length; i++) {
+      for (let j = i + 1; j < balls.length; j++) {
+        const a = balls[i];
+        const b = balls[j];
+        if (a.potted || b.potted) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 0 && d < 19) {
+          const nx = dx / d;
+          const ny = dy / d;
+          const ov = (19 - d) * 0.5;
+          a.x -= nx * ov; a.y -= ny * ov;
+          b.x += nx * ov; b.y += ny * ov;
+          const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (vn < 0) {
+            a.vx += nx * vn; a.vy += ny * vn;
+            b.vx -= nx * vn; b.vy -= ny * vn;
+          }
+        }
+      }
+    }
+    if (!anyMoving) break;
   }
 
-  // Push object ball along impulse
-  hitBall.x = Math.max(16, Math.min(304, hitBall.x + dx * 95 * power));
-  hitBall.y = Math.max(16, Math.min(184, hitBall.y + dy * 95 * power));
-  const nearPocket = POCKETS.some((pk) => Math.hypot(hitBall!.x - pk.x, hitBall!.y - pk.y) < 34);
   let winnerId: string | null = null;
-  let banner = `${me.nickname} struck ball #${hitBall.id}!`;
-
-  if (nearPocket) {
-    hitBall.potted = true;
-    const remainingObjects = balls.filter((b) => b.id !== 0 && b.id !== 8 && !b.potted);
-    if (hitBall.id === 8) {
-      if (remainingObjects.length === 0) {
-        winnerId = me.id;
-        banner = `🎱 ${me.nickname} sank the 8-ball legally — VICTORY!`;
-      } else {
-        const opp = players.find((p) => p.id !== me.id) ?? me;
-        winnerId = opp.id;
-        banner = `💥 Early 8-ball scratch by ${me.nickname}! ${opp.nickname} wins!`;
-      }
-    } else {
-      me.potted += 1;
-      banner = `✨ ${me.nickname} pocketed ball #${hitBall.id}! Extra turn!`;
-      if (remainingObjects.length === 0) {
-        // Leave 8-ball clearly lined up
-        const eight = balls.find((b) => b.id === 8);
-        if (eight && eight.potted) winnerId = me.id;
-      }
-    }
+  if (state.config.mode === 'color-pool') {
+    winnerId = players.find((p) => p.potted >= p.targetCount)?.id ?? null;
+  } else if (won) {
+    winnerId = me.id;
+  } else if (earlyEight) {
+    winnerId = players.find((p) => p.id !== me.id)?.id ?? me.id;
   }
+
+  const keepTurn = !scratched && ownPotted && !winnerId;
+  const nextTurn = keepTurn ? state.turnIndex : (state.turnIndex + 1) % players.length;
 
   return {
     state: {
       ...state,
       balls,
       players,
-      turnIndex: winnerId || nearPocket ? state.turnIndex : (state.turnIndex + 1) % players.length,
-      lastBanner: banner,
+      turnIndex: winnerId ? state.turnIndex : nextTurn,
+      lastBanner: winnerId
+        ? `🏆 ${players.find((p) => p.id === winnerId)?.nickname} wins Pool!`
+        : scratched
+          ? `😬 Scratch! Cue ball respawned — ${players[nextTurn].nickname}'s turn.`
+          : ownPotted
+            ? `✨ Nice pot by ${me.nickname}! Extra turn!`
+            : `${players[nextTurn].nickname}'s turn!`,
       winnerId,
       seq: state.seq + 1,
     },
@@ -171,11 +228,14 @@ export function getPoolBotAction(
 ): PoolAction | null {
   if (state.winnerId || state.players[state.turnIndex]?.id !== botId) return null;
   const cue = state.balls.find((b) => b.id === 0)!;
-  const objs = state.balls.filter((b) => b.id !== 0 && b.id !== 8 && !b.potted);
-  const target = objs[0] || state.balls.find((b) => b.id === 8 && !b.potted) || cue;
+  const mine = state.balls.filter(
+    (b) => b.id !== 0 && !b.potted && (state.config.mode === '8-ball-7' ? b.id !== 8 : b.ownerId === botId)
+  );
+  const target = mine[0] || state.balls.find((b) => b.id !== 0 && !b.potted) || cue;
   const ang = Math.atan2(target.y - cue.y, target.x - cue.x);
-  const jitter = difficulty === 'smart' ? 0.04 : difficulty === 'normal' ? 0.14 : 0.3;
-  return { type: 'SHOOT', angle: ang + (Math.random() - 0.5) * jitter, power: 0.9 };
+  const degNoise = difficulty === 'smart' ? 0.8 : difficulty === 'normal' ? 2.5 : 6;
+  const radNoise = ((Math.random() - 0.5) * 2 * degNoise * Math.PI) / 180;
+  return { type: 'SHOOT', angle: ang + radNoise, power: 0.9 };
 }
 
 export function projectPool(state: PoolState) {

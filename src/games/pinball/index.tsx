@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
 import { ArcadeCanvas, ParticleSystem } from '../../engines/fx';
 import type { GameBoardProps, GamePlugin } from '../types';
@@ -17,33 +17,42 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
   isHost,
   dispatch,
 }) => {
-  const particlesRef = useRef(new ParticleSystem(110, 8));
+  const particlesRef = useRef(new ParticleSystem(120, 8));
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM' }), 110);
+    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
-  const handleFlip = useCallback(() => {
-    if (view.winnerId) return;
-    playSfx('bounce');
-    dispatch({ type: 'FLIP' });
-  }, [view.winnerId, dispatch]);
+  useEffect(() => {
+    if (view.multiballFlash) playSfx('score');
+  }, [view.multiballFlash, view.balls.length]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
-        handleFlip();
+        playSfx('bounce');
+        dispatch({ type: 'FLIP_DOWN' });
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [handleFlip]);
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        dispatch({ type: 'FLIP_UP' });
+      }
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, [dispatch]);
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-3 px-3 pb-4 w-full max-w-lg mx-auto">
+    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
         {view.players.map((p) => (
           <div
@@ -55,26 +64,22 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
               {p.emoji} {p.nickname}
             </div>
             <div className="text-[11px] font-mono font-black text-white">
-              {'❤️'.repeat(Math.max(0, p.lives))} · {p.score}pt
+              {'♥'.repeat(Math.max(0, p.lives))} · {p.score}pt
             </div>
           </div>
         ))}
       </div>
 
-      <div className="w-full text-center text-xs font-bold text-amber-200">{view.lastBanner}</div>
+      <div className="text-xs font-bold text-amber-200 text-center">{view.lastBanner}</div>
 
       <ArcadeCanvas
         logicalWidth={300}
         logicalHeight={300}
         className="w-full max-w-[320px] aspect-square rounded-3xl border-2 border-fuchsia-500/50 bg-[#0D0B1B]"
-        onClick={handleFlip}
         onFrame={({ ctx, width, height, dt }) => {
           ctx.clearRect(0, 0, width, height);
-          const now = Date.now();
-          // Bumpers
           view.bumpers.forEach((b, idx) => {
-            const lit = view.lastHitBumper === idx;
-            ctx.fillStyle = lit ? '#FDE047' : '#A855F7';
+            ctx.fillStyle = view.lastHitBumper === idx ? '#FDE047' : '#A855F7';
             ctx.beginPath();
             ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
             ctx.fill();
@@ -83,35 +88,37 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
             ctx.stroke();
           });
 
-          // Flippers guarding each edge
           for (const p of view.players) {
             if (p.lives <= 0) continue;
-            const active = now <= p.flipperActiveUntil;
-            ctx.fillStyle = active ? '#FFFFFF' : p.color;
-            if (p.side === 'bottom') ctx.fillRect(85, height - 12, 130, 10);
-            if (p.side === 'top') ctx.fillRect(85, 2, 130, 10);
-            if (p.side === 'left') ctx.fillRect(2, 85, 10, 130);
-            if (p.side === 'right') ctx.fillRect(width - 12, 85, 10, 130);
+            ctx.fillStyle = p.flipperHeld ? '#FFFFFF' : p.color;
+            if (p.side === 'bottom') ctx.fillRect(80, height - (p.flipperHeld ? 18 : 10), 140, 10);
+            if (p.side === 'top') ctx.fillRect(80, p.flipperHeld ? 8 : 0, 140, 10);
+            if (p.side === 'left') ctx.fillRect(p.flipperHeld ? 8 : 0, 80, 10, 140);
+            if (p.side === 'right') ctx.fillRect(width - (p.flipperHeld ? 18 : 10), 80, 10, 140);
           }
 
-          particlesRef.current.trailDot(view.ball.x, view.ball.y, '#F472B6', 6, 0.16);
+          for (const ball of view.balls) {
+            particlesRef.current.trailDot(ball.x, ball.y, '#F472B6', 5, 0.14);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, 10, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
-
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(view.ball.x, view.ball.y, 10, 0, Math.PI * 2);
-          ctx.fill();
         }}
       />
 
       <button
         type="button"
         disabled={Boolean(view.winnerId)}
-        onClick={handleFlip}
-        className="w-full rounded-2xl bg-fuchsia-500 hover:bg-fuchsia-400 active:scale-[0.98] py-4 text-base font-black text-white cursor-pointer"
+        onPointerDown={(e) => { e.preventDefault(); playSfx('bounce'); dispatch({ type: 'FLIP_DOWN' }); }}
+        onPointerUp={(e) => { e.preventDefault(); dispatch({ type: 'FLIP_UP' }); }}
+        onPointerCancel={() => dispatch({ type: 'FLIP_UP' })}
+        className="w-full rounded-2xl bg-fuchsia-500 hover:bg-fuchsia-400 active:scale-[0.98] py-5 text-lg font-black text-white select-none touch-none cursor-pointer"
       >
-        ⚡ FLIP! <kbd className="hidden sm:inline ml-2 rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
+        ⚡ HOLD TO FLIP! <kbd className="hidden sm:inline ml-2 rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
       </button>
     </div>
   );
@@ -124,8 +131,8 @@ export const pinballPlugin: GamePlugin<
   Record<string, never>
 > = {
   id: 'pinball',
-  name: 'Multiplayer Pinball',
-  tagline: 'Neon bumpers & one-button flippers guarding your pocket!',
+  name: 'Pinball',
+  tagline: 'Neon bumpers, flippers & MULTIBALL chaos — 5 lives!',
   category: 'physics',
   playStyle: 'silent',
   avgMinutes: 2,
@@ -133,8 +140,9 @@ export const pinballPlugin: GamePlugin<
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Tap FLIP (or Space) to activate your edge flipper and deflect incoming shots.',
-    '5 deflections or last player with lives wins!',
+    'Hold FLIP (or Space) to raise your flippers and guard your goal slot.',
+    'Every 8 bumper hits spawns MULTIBALL (up to 3 balls at once)!',
+    'Start with 5 lives. Last standing wins!',
   ],
   minPlayers: 2,
   maxPlayers: 4,
@@ -149,4 +157,3 @@ export const pinballPlugin: GamePlugin<
   getBotMove: (s, id) => getPinballBotAction(s, id, 'normal'),
   renderBoard: PinballBoard,
 };
-

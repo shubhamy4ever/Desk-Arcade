@@ -17,11 +17,12 @@ describe('Stage 4 Sports & Tabletop (#70–#76)', () => {
     expect(new Set(ids).size).toBe(76);
   });
 
-  it('football-challenge moves player and ball on DASH', () => {
+  it('football-challenge moves player and ball on SPRINT_DOWN', () => {
     let s = createInitialFootballState(PLAYERS);
     const x0 = s.players[0].x;
-    s = reduceFootball(s, { type: 'DASH', angle: 0 }, 'p1').state;
+    s = reduceFootball(s, { type: 'SPRINT_DOWN', angle: 0 }, 'p1').state;
     expect(s.players[0].x).toBeGreaterThan(x0);
+    expect(s.players[0].sprinting).toBe(true);
   });
 
   it('air-hockey clamps mallet inside player half', () => {
@@ -30,8 +31,8 @@ describe('Stage 4 Sports & Tabletop (#70–#76)', () => {
     expect(s.mallets[0].y).toBeGreaterThanOrEqual(198);
   });
 
-  it('pool-billiards builds 7-ball desk rack and shoots cue ball', () => {
-    let s = createInitialPoolState(PLAYERS, { rackSize: 7 });
+  it('pool-billiards builds 8-ball-7 desk rack and shoots cue ball', () => {
+    let s = createInitialPoolState(PLAYERS, { mode: '8-ball-7' });
     expect(s.balls.length).toBe(8); // cue + 7 rack balls
     s = reducePool(s, { type: 'SHOOT', angle: 0, power: 0.9 }, 'p1').state;
     expect(s.seq).toBe(1);

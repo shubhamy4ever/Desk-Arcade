@@ -1,15 +1,44 @@
 import React, { useEffect, useRef } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
 import { ArcadeCanvas, ParticleSystem } from '../../engines/fx';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_AIR_HOCKEY_CONFIG,
   createInitialAirHockeyState,
   getAirHockeyBotAction,
   projectAirHockey,
   reduceAirHockey,
   type AirHockeyAction,
+  type AirHockeyConfig,
   type AirHockeyState,
 } from './logic';
+
+const AirHockeySettings: React.FC<GameSettingsProps<AirHockeyConfig>> = ({
+  config,
+  onChange,
+  disabled,
+}) => (
+  <div className="flex items-center justify-between text-xs">
+    <span className="text-slate-300">Goal Target</span>
+    <div className="flex gap-1">
+      {([5, 7] as const).map((g) => (
+        <button
+          key={g}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ targetGoals: g })}
+          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+            config.targetGoals === g
+              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+              : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          First to {g}
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> = ({
   view,
@@ -17,23 +46,23 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
   dispatch,
 }) => {
   const particlesRef = useRef(new ParticleSystem(110, 8));
-  const lastGoalRef = useRef(view.lastGoalAt);
+  const lastGoalRef = useRef(0);
   const draggingRef = useRef(false);
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM' }), 90);
+    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
   useEffect(() => {
-    if (view.lastGoalAt !== lastGoalRef.current && view.lastGoalAt > 0) {
-      lastGoalRef.current = view.lastGoalAt;
+    if (view.lastGoalSeq !== lastGoalRef.current && view.lastGoalSeq > 0) {
+      lastGoalRef.current = view.lastGoalSeq;
       playSfx('score');
       particlesRef.current.burstSparks(140, 180, '#22D3EE', 22, 180);
       particlesRef.current.spawnText(140, 160, 'GOAL!', '#22D3EE', 1.25);
     }
-  }, [view.lastGoalAt]);
+  }, [view.lastGoalSeq]);
 
   const sendPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -45,12 +74,10 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
   return (
     <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-md mx-auto">
       <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono">
-        <span className="text-cyan-300">YOU {view.scores[0]}</span>
-        <span className="text-[11px] text-slate-400">FIRST TO {view.targetGoals}</span>
+        <span className="text-cyan-300">BOT {view.scores[0]}</span>
+        <span className="text-[11px] text-slate-400">TO {view.config.targetGoals}</span>
         <span className="text-rose-300">{view.scores[1]} TOP</span>
       </div>
-
-      <div className="text-xs font-bold text-slate-300 text-center">{view.lastBanner}</div>
 
       <ArcadeCanvas
         logicalWidth={280}
@@ -63,7 +90,6 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
         onPointerCancel={() => { draggingRef.current = false; }}
         onFrame={({ ctx, width, height, dt }) => {
           ctx.clearRect(0, 0, width, height);
-          // Ice markings
           ctx.strokeStyle = 'rgba(34,211,238,0.28)';
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -73,18 +99,15 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
           ctx.beginPath();
           ctx.arc(width / 2, height / 2, 42, 0, Math.PI * 2);
           ctx.stroke();
-          // Goal slots
           ctx.fillStyle = 'rgba(244,63,94,0.38)';
-          ctx.fillRect(90, 0, 100, 10);
+          ctx.fillRect(88, 0, 104, 10);
           ctx.fillStyle = 'rgba(34,211,238,0.38)';
-          ctx.fillRect(90, height - 10, 100, 10);
+          ctx.fillRect(88, height - 10, 104, 10);
 
-          // Puck trail
           particlesRef.current.trailDot(view.puck.x, view.puck.y, '#FFFFFF', 7, 0.16);
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
 
-          // Mallets
           for (const m of view.mallets) {
             ctx.fillStyle = m.color;
             ctx.beginPath();
@@ -95,7 +118,6 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
             ctx.stroke();
           }
 
-          // Glowing Puck
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
           ctx.arc(view.puck.x, view.puck.y, 12, 0, Math.PI * 2);
@@ -110,11 +132,11 @@ export const airHockeyPlugin: GamePlugin<
   AirHockeyState,
   AirHockeyState,
   AirHockeyAction,
-  Record<string, never>
+  AirHockeyConfig
 > = {
   id: 'air-hockey',
   name: 'Air Hockey',
-  tagline: 'Slick neon table — drag your mallet & smash the puck to 5 goals!',
+  tagline: 'Sub-stepped neon ice rink — smash blazing puck shots to 5/7 goals!',
   category: 'physics',
   playStyle: 'silent',
   avgMinutes: 2,
@@ -122,20 +144,20 @@ export const airHockeyPlugin: GamePlugin<
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Drag your glowing mallet inside your half to block and strike the puck.',
-    'First team to 5 goals wins!',
+    'Drag your mallet inside your own half to defend and smash shots.',
+    '4× sub-stepped collision physics + anti-stuck corner nudge.',
   ],
   minPlayers: 2,
   maxPlayers: 4,
   icon: '🏒',
   accentColor: '#22D3EE',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialAirHockeyState(players),
+  defaultConfig: DEFAULT_AIR_HOCKEY_CONFIG,
+  createInitialState: createInitialAirHockeyState,
   reduce: (s, a, id) => reduceAirHockey(s, a, id),
   projectForPlayer: projectAirHockey,
   getWinnerId: (s) => s.winnerId,
   getBotAction: getAirHockeyBotAction,
   getBotMove: (s, id) => getAirHockeyBotAction(s, id, 'normal'),
   renderBoard: AirHockeyBoard,
+  renderSettings: AirHockeySettings,
 };
-

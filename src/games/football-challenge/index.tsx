@@ -1,66 +1,100 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
 import { ArcadeCanvas, ParticleSystem } from '../../engines/fx';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_FOOTBALL_CONFIG,
   createInitialFootballState,
   getFootballBotAction,
   projectFootball,
   reduceFootball,
   type FootballAction,
+  type FootballConfig,
   type FootballState,
 } from './logic';
+
+const FootballSettings: React.FC<GameSettingsProps<FootballConfig>> = ({
+  config,
+  onChange,
+  disabled,
+}) => (
+  <div className="flex items-center justify-between text-xs">
+    <span className="text-slate-300">Goal Target</span>
+    <div className="flex gap-1">
+      {([3, 5] as const).map((g) => (
+        <button
+          key={g}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ targetGoals: g })}
+          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+            config.targetGoals === g
+              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+              : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          First to {g}
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = ({
   view,
   isHost,
   dispatch,
 }) => {
-  const particlesRef = useRef(new ParticleSystem(130, 10));
-  const lastGoalRef = useRef(view.lastGoalAt);
+  const particlesRef = useRef(new ParticleSystem(140, 10));
+  const lastGoalRef = useRef(0);
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
-    const id = setInterval(() => dispatch({ type: 'STEP_SIM' }), 140);
+    const id = setInterval(() => dispatch({ type: 'STEP_SIM', dtMs: 33 }), 33);
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
   useEffect(() => {
-    if (view.lastGoalAt !== lastGoalRef.current && view.lastGoalAt > 0) {
-      lastGoalRef.current = view.lastGoalAt;
+    if (view.lastGoalSeq !== lastGoalRef.current && view.lastGoalSeq > 0) {
+      lastGoalRef.current = view.lastGoalSeq;
       playSfx('score');
-      particlesRef.current.burstConfetti(160, 110, 28);
+      particlesRef.current.burstConfetti(160, 110, 32);
       particlesRef.current.spawnText(160, 95, 'GOAL!', '#FACC15', 1.3);
     }
-  }, [view.lastGoalAt]);
-
-  const handleDash = useCallback(() => {
-    if (view.winnerId) return;
-    playSfx('hit');
-    dispatch({ type: 'DASH' });
-  }, [view.winnerId, dispatch]);
+  }, [view.lastGoalSeq]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
-        handleDash();
+        playSfx('hit');
+        dispatch({ type: 'SPRINT_DOWN' });
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [handleDash]);
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        dispatch({ type: 'SPRINT_UP' });
+      }
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, [dispatch]);
+
+  const secsLeft = Math.max(0, Math.ceil((view.timeLimitMs - view.simTimeMs) / 1000));
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-3 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-lg font-black font-mono">
-        <span className="text-cyan-300">LEFT {view.scores[0]}</span>
-        <span className="text-xs text-slate-400">FIRST TO {view.targetGoals}</span>
-        <span className="text-rose-300">{view.scores[1]} RIGHT</span>
-      </div>
-
-      <div className="w-full rounded-xl bg-emerald-500/10 border border-emerald-400/30 px-3 py-1.5 text-center text-xs font-bold text-emerald-100">
-        {view.lastBanner}
+    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
+      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono">
+        <span className="text-cyan-300">L {view.scores[0]}</span>
+        <span className="text-[11px] text-slate-400">
+          {view.simTimeMs >= view.timeLimitMs ? 'GOLDEN GOAL' : `⏱ ${secsLeft}s`} · TO {view.config.targetGoals}
+        </span>
+        <span className="text-rose-300">{view.scores[1]} R</span>
       </div>
 
       <ArcadeCanvas
@@ -68,13 +102,14 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
         logicalHeight={220}
         className="w-full rounded-3xl border-2 border-emerald-500/50 bg-[#072B1F]"
         style={{ aspectRatio: '320 / 220' }}
-        onClick={handleDash}
         onFrame={({ ctx, width, height, dt }) => {
           ctx.clearRect(0, 0, width, height);
-          ctx.fillStyle = '#064E3B';
-          ctx.fillRect(0, 0, width, height);
-          // Pitch lines
-          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+          // Striped pitch
+          for (let i = 0; i < 8; i++) {
+            ctx.fillStyle = i % 2 === 0 ? '#065F46' : '#047857';
+            ctx.fillRect((i * width) / 8, 0, width / 8, height);
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,0.32)';
           ctx.lineWidth = 2;
           ctx.strokeRect(8, 8, width - 16, height - 16);
           ctx.beginPath();
@@ -84,28 +119,31 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
           ctx.beginPath();
           ctx.arc(width / 2, height / 2, 28, 0, Math.PI * 2);
           ctx.stroke();
-          // Goals
           ctx.fillStyle = 'rgba(34,211,238,0.3)';
           ctx.fillRect(0, 64, 12, 92);
           ctx.fillStyle = 'rgba(244,63,94,0.3)';
           ctx.fillRect(width - 12, 64, 12, 92);
 
-          // Players
           for (const p of view.players) {
+            // Direction chevron
+            const ax = p.x + Math.cos(p.angle) * 24;
+            const ay = p.y + Math.sin(p.angle) * 24;
+            ctx.strokeStyle = p.sprinting ? '#FACC15' : '#FFFFFF';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(ax, ay);
+            ctx.stroke();
+
             ctx.fillStyle = p.color;
             ctx.beginPath();
-            ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+            ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#FFFFFF';
             ctx.lineWidth = 2;
             ctx.stroke();
-            ctx.font = '15px serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(p.emoji, p.x, p.y);
           }
 
-          // Ball
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
           ctx.arc(view.ball.x, view.ball.y, 10, 0, Math.PI * 2);
@@ -122,10 +160,12 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
       <button
         type="button"
         disabled={Boolean(view.winnerId)}
-        onClick={handleDash}
-        className="w-full rounded-2xl bg-emerald-400 hover:bg-emerald-300 active:scale-[0.98] py-4 text-base font-black text-slate-950 cursor-pointer"
+        onPointerDown={(e) => { e.preventDefault(); playSfx('hit'); dispatch({ type: 'SPRINT_DOWN' }); }}
+        onPointerUp={(e) => { e.preventDefault(); dispatch({ type: 'SPRINT_UP' }); }}
+        onPointerCancel={() => dispatch({ type: 'SPRINT_UP' })}
+        className="w-full rounded-2xl bg-emerald-400 hover:bg-emerald-300 active:scale-[0.98] py-5 text-lg font-black text-slate-950 select-none touch-none cursor-pointer"
       >
-        ⚽ DASH-KICK! <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
+        ⚽ HOLD TO SPRINT &amp; KICK! <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
       </button>
     </div>
   );
@@ -135,11 +175,11 @@ export const footballChallengePlugin: GamePlugin<
   FootballState,
   FootballState,
   FootballAction,
-  Record<string, never>
+  FootballConfig
 > = {
   id: 'football-challenge',
-  name: 'One-Touch Football',
-  tagline: 'Fast top-down neon pitch — dash-kick to smash goals (2p / 2v2)!',
+  name: 'Football Challenge',
+  tagline: 'Spin clockwise, HOLD to sprint & kick — first to 3/5 (or Golden Goal)!',
   category: 'physics',
   playStyle: 'silent',
   avgMinutes: 2,
@@ -147,20 +187,20 @@ export const footballChallengePlugin: GamePlugin<
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Tap DASH-KICK (or Space) to lunge toward the ball and strike it.',
-    'First team to 3 goals wins!',
+    'Released: spins clockwise in place. Hold: sprints forward & kicks ball hard!',
+    'First team to 3 (or 5) goals wins; ties at 90s trigger Golden Goal overtime.',
   ],
   minPlayers: 2,
   maxPlayers: 4,
   icon: '⚽',
   accentColor: '#10B981',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialFootballState(players),
+  defaultConfig: DEFAULT_FOOTBALL_CONFIG,
+  createInitialState: createInitialFootballState,
   reduce: (s, a, id) => reduceFootball(s, a, id),
   projectForPlayer: projectFootball,
   getWinnerId: (s) => s.winnerId,
   getBotAction: getFootballBotAction,
   getBotMove: (s, id) => getFootballBotAction(s, id, 'normal'),
   renderBoard: FootballBoard,
+  renderSettings: FootballSettings,
 };
-

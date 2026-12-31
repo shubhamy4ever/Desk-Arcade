@@ -1,11 +1,17 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export interface AirHockeyConfig {
+  targetGoals: 5 | 7;
+}
+
+export const DEFAULT_AIR_HOCKEY_CONFIG: AirHockeyConfig = { targetGoals: 5 };
+
 export interface AirHockeyState {
-  puck: { x: number; y: number; vx: number; vy: number };
-  mallets: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; x: number; y: number }>;
+  config: AirHockeyConfig;
+  puck: { x: number; y: number; vx: number; vy: number; stuckMs: number };
+  mallets: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; x: number; y: number; vx: number; vy: number }>;
   scores: [number, number];
-  targetGoals: number;
-  lastGoalAt: number;
+  lastGoalSeq: number;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
@@ -13,12 +19,16 @@ export interface AirHockeyState {
 
 export type AirHockeyAction =
   | { type: 'MOVE_MALLET'; x: number; y: number }
-  | { type: 'STEP_SIM' };
+  | { type: 'STEP_SIM'; dtMs?: number };
 
 const W = 280;
 const H = 360;
 
-export function createInitialAirHockeyState(roomPlayers: RoomPlayer[]): AirHockeyState {
+export function createInitialAirHockeyState(
+  roomPlayers: RoomPlayer[],
+  config: AirHockeyConfig = DEFAULT_AIR_HOCKEY_CONFIG
+): AirHockeyState {
+  const safe: AirHockeyConfig = { targetGoals: config?.targetGoals === 7 ? 7 : 5 };
   const mallets = roomPlayers.slice(0, 4).map((p, i) => {
     const team = (i % 2) as 0 | 1;
     return {
@@ -27,75 +37,98 @@ export function createInitialAirHockeyState(roomPlayers: RoomPlayer[]): AirHocke
       color: p.color,
       emoji: p.emoji,
       team,
-      x: W / 2 + (i >= 2 ? (i % 2 === 0 ? -40 : 40) : 0),
+      x: W / 2 + (i >= 2 ? (i % 2 === 0 ? -42 : 42) : 0),
       y: team === 0 ? H - 55 : 55,
+      vx: 0,
+      vy: 0,
     };
   });
   return {
-    puck: { x: W / 2, y: H / 2, vx: 4.5, vy: 5.5 },
+    config: safe,
+    puck: { x: W / 2, y: H / 2, vx: 130, vy: 185, stuckMs: 0 },
     mallets,
     scores: [0, 0],
-    targetGoals: 5,
-    lastGoalAt: 0,
-    lastBanner: 'Drag your mallet to defend & smash the glowing puck!',
+    lastGoalSeq: 0,
+    lastBanner: 'Drag your mallet inside your half to smash the puck!',
     winnerId: null,
     seq: 0,
   };
 }
 
-function stepAirHockey(state: AirHockeyState): AirHockeyState {
+/** 4 sub-steps per 30 Hz physics tick to prevent high-speed tunneling. */
+function stepAirHockey(state: AirHockeyState, dtMs: number): AirHockeyState {
+  const dt = Math.max(8, Math.min(80, dtMs));
+  const subDt = dt / 1000 / 4;
   const puck = { ...state.puck };
   const scores: [number, number] = [...state.scores];
   let banner = state.lastBanner;
-  let lastGoalAt = state.lastGoalAt;
+  let lastGoalSeq = state.lastGoalSeq;
+  const seq = state.seq + 1;
+  let winnerId: string | null = null;
 
-  puck.x += puck.vx;
-  puck.y += puck.vy;
-  puck.vx *= 0.99;
-  puck.vy *= 0.99;
+  for (let s = 0; s < 4; s++) {
+    puck.x += puck.vx * subDt;
+    puck.y += puck.vy * subDt;
+    const damp = Math.pow(0.86, subDt);
+    puck.vx *= damp;
+    puck.vy *= damp;
 
-  if (puck.x < 14) { puck.x = 14; puck.vx = Math.abs(puck.vx); }
-  if (puck.x > W - 14) { puck.x = W - 14; puck.vx = -Math.abs(puck.vx); }
+    if (puck.x < 14) { puck.x = 14; puck.vx = Math.abs(puck.vx) * 0.94; }
+    if (puck.x > W - 14) { puck.x = W - 14; puck.vx = -Math.abs(puck.vx) * 0.94; }
 
-  for (const m of state.mallets) {
-    const dx = puck.x - m.x;
-    const dy = puck.y - m.y;
-    const d = Math.hypot(dx, dy);
-    if (d > 0 && d < 32) {
-      const nx = dx / d;
-      const ny = dy / d;
-      const speed = Math.min(16, Math.max(8, Math.hypot(puck.vx, puck.vy) * 1.15));
-      puck.vx = nx * speed;
-      puck.vy = ny * speed;
-      puck.x = m.x + nx * 33;
-      puck.y = m.y + ny * 33;
+    for (const m of state.mallets) {
+      const dx = puck.x - m.x;
+      const dy = puck.y - m.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 0 && d < 32) {
+        const nx = dx / d;
+        const ny = dy / d;
+        puck.x = m.x + nx * 33;
+        puck.y = m.y + ny * 33;
+        const spd = Math.min(540, Math.max(240, Math.hypot(puck.vx, puck.vy) * 1.12 + Math.hypot(m.vx, m.vy) * 0.4));
+        puck.vx = nx * spd;
+        puck.vy = ny * spd;
+      }
+    }
+
+    const inSlot = puck.x >= 88 && puck.x <= W - 88;
+    if (puck.y < 10 && inSlot) {
+      scores[0] += 1;
+      lastGoalSeq = seq;
+      banner = `🥅 Bottom scores! (${scores[0]}–${scores[1]})`;
+      puck.x = W / 2; puck.y = H / 2; puck.vx = (Math.random() - 0.5) * 160; puck.vy = 190; puck.stuckMs = 0;
+      if (scores[0] >= state.config.targetGoals) {
+        winnerId = state.mallets.find((m) => m.team === 0)?.id ?? state.mallets[0].id;
+      }
+      break;
+    } else if (puck.y > H - 10 && inSlot) {
+      scores[1] += 1;
+      lastGoalSeq = seq;
+      banner = `🥅 Top scores! (${scores[0]}–${scores[1]})`;
+      puck.x = W / 2; puck.y = H / 2; puck.vx = (Math.random() - 0.5) * 160; puck.vy = -190; puck.stuckMs = 0;
+      if (scores[1] >= state.config.targetGoals) {
+        winnerId = state.mallets.find((m) => m.team === 1)?.id ?? state.mallets[0].id;
+      }
+      break;
+    } else {
+      if (puck.y < 14) { puck.y = 14; puck.vy = Math.abs(puck.vy) * 0.94; }
+      if (puck.y > H - 14) { puck.y = H - 14; puck.vy = -Math.abs(puck.vy) * 0.94; }
     }
   }
 
-  const inSlot = puck.x >= 90 && puck.x <= W - 90;
-  let winnerId: string | null = null;
-  if (puck.y < 10 && inSlot) {
-    scores[0] += 1;
-    banner = `🥅 Bottom Team scores! (${scores[0]}–${scores[1]})`;
-    lastGoalAt = state.seq + 1;
-    puck.x = W / 2; puck.y = H / 2; puck.vx = (Math.random() - 0.5) * 6; puck.vy = 6;
-    if (scores[0] >= state.targetGoals) {
-      winnerId = state.mallets.find((m) => m.team === 0)?.id ?? state.mallets[0].id;
-    }
-  } else if (puck.y > H - 10 && inSlot) {
-    scores[1] += 1;
-    banner = `🥅 Top Team scores! (${scores[0]}–${scores[1]})`;
-    lastGoalAt = state.seq + 1;
-    puck.x = W / 2; puck.y = H / 2; puck.vx = (Math.random() - 0.5) * 6; puck.vy = -6;
-    if (scores[1] >= state.targetGoals) {
-      winnerId = state.mallets.find((m) => m.team === 1)?.id ?? state.mallets[0].id;
+  // Anti-stuck corner bumper nudge if idle >2s
+  if (Math.hypot(puck.vx, puck.vy) < 18) {
+    puck.stuckMs += dt;
+    if (puck.stuckMs >= 2000) {
+      puck.vx = (W / 2 - puck.x) * 1.4;
+      puck.vy = (H / 2 - puck.y) * 1.4;
+      puck.stuckMs = 0;
     }
   } else {
-    if (puck.y < 14) { puck.y = 14; puck.vy = Math.abs(puck.vy); }
-    if (puck.y > H - 14) { puck.y = H - 14; puck.vy = -Math.abs(puck.vy); }
+    puck.stuckMs = 0;
   }
 
-  return { ...state, puck, scores, lastGoalAt, lastBanner: banner, winnerId, seq: state.seq + 1 };
+  return { ...state, puck, scores, lastGoalSeq, lastBanner: banner, winnerId, seq };
 }
 
 export function reduceAirHockey(
@@ -104,18 +137,22 @@ export function reduceAirHockey(
   senderPlayerId: string
 ): { state: AirHockeyState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
-  if (action.type === 'STEP_SIM') return { state: stepAirHockey(state) };
+  if (action.type === 'STEP_SIM') return { state: stepAirHockey(state, action.dtMs ?? 33.33) };
   const mallets = state.mallets.map((m) => {
     if (m.id !== senderPlayerId) return m;
     const minY = m.team === 0 ? H / 2 + 18 : 24;
     const maxY = m.team === 0 ? H - 24 : H / 2 - 18;
+    const nx = Math.max(24, Math.min(W - 24, action.x));
+    const ny = Math.max(minY, Math.min(maxY, action.y));
     return {
       ...m,
-      x: Math.max(24, Math.min(W - 24, action.x)),
-      y: Math.max(minY, Math.min(maxY, action.y)),
+      vx: Math.max(-420, Math.min(420, (nx - m.x) * 12)),
+      vy: Math.max(-420, Math.min(420, (ny - m.y) * 12)),
+      x: nx,
+      y: ny,
     };
   });
-  return { state: stepAirHockey({ ...state, mallets }) };
+  return { state: stepAirHockey({ ...state, mallets }, 33) };
 }
 
 export function getAirHockeyBotAction(
@@ -126,13 +163,19 @@ export function getAirHockeyBotAction(
   if (state.winnerId) return null;
   const me = state.mallets.find((m) => m.id === botId);
   if (!me) return null;
-  const lag = difficulty === 'smart' ? 0 : difficulty === 'normal' ? 18 : 42;
+  const lag = difficulty === 'smart' ? 2 : difficulty === 'normal' ? 18 : 42;
   const targetX = state.puck.x + (Math.random() - 0.5) * lag;
-  const targetY = me.team === 0 ? Math.max(H / 2 + 30, state.puck.y) : Math.min(H / 2 - 30, state.puck.y);
+  const targetY =
+    me.team === 0
+      ? state.puck.y > H / 2
+        ? Math.max(H / 2 + 24, state.puck.y)
+        : H - 46
+      : state.puck.y < H / 2
+        ? Math.min(H / 2 - 24, state.puck.y)
+        : 46;
   return { type: 'MOVE_MALLET', x: targetX, y: targetY };
 }
 
 export function projectAirHockey(state: AirHockeyState) {
   return state;
 }
-

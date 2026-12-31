@@ -1,128 +1,157 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export interface PinballBall {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
 export interface PinballBumper {
   x: number;
   y: number;
   r: number;
-  pts: number;
 }
 
 export interface PinballState {
-  ball: { x: number; y: number; vx: number; vy: number };
-  players: Array<{ id: string; nickname: string; color: string; emoji: string; lives: number; score: number; flipperActiveUntil: number; side: 'bottom' | 'top' | 'left' | 'right' }>;
+  balls: PinballBall[];
+  nextBallId: number;
+  players: Array<{ id: string; nickname: string; color: string; emoji: string; lives: number; score: number; flipperHeld: boolean; side: 'bottom' | 'top' | 'left' | 'right' }>;
   bumpers: PinballBumper[];
+  bumperHits: number;
   lastHitBumper: number;
+  multiballFlash: boolean;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
 }
 
 export type PinballAction =
-  | { type: 'FLIP' }
-  | { type: 'STEP_SIM' };
+  | { type: 'FLIP_DOWN' }
+  | { type: 'FLIP_UP' }
+  | { type: 'STEP_SIM'; dtMs?: number };
 
 const SIZE = 300;
+
+function spawnBall(id: number): PinballBall {
+  const ang = Math.random() * Math.PI * 2;
+  return { id, x: 150, y: 150, vx: Math.cos(ang) * 165, vy: Math.sin(ang) * 165 };
+}
 
 export function createInitialPinballState(roomPlayers: RoomPlayer[]): PinballState {
   const sides: Array<'bottom' | 'top' | 'left' | 'right'> = ['bottom', 'top', 'left', 'right'];
   return {
-    ball: { x: 150, y: 150, vx: 5.5, vy: 6.2 },
+    balls: [spawnBall(1)],
+    nextBallId: 2,
     players: roomPlayers.slice(0, 4).map((p, i) => ({
       id: p.playerId,
       nickname: p.nickname,
       color: p.color,
       emoji: p.emoji,
-      lives: 3,
+      lives: 5,
       score: 0,
-      flipperActiveUntil: 0,
+      flipperHeld: false,
       side: sides[i % 4],
     })),
     bumpers: [
-      { x: 150, y: 150, r: 22, pts: 10 },
-      { x: 92, y: 105, r: 16, pts: 5 },
-      { x: 208, y: 105, r: 16, pts: 5 },
-      { x: 92, y: 195, r: 16, pts: 5 },
-      { x: 208, y: 195, r: 16, pts: 5 },
+      { x: 150, y: 150, r: 22 },
+      { x: 92, y: 105, r: 16 },
+      { x: 208, y: 105, r: 16 },
+      { x: 92, y: 195, r: 16 },
+      { x: 208, y: 195, r: 16 },
     ],
+    bumperHits: 0,
     lastHitBumper: -1,
-    lastBanner: 'Tap FLIP to slam the neon pinball past rivals’ goals!',
+    multiballFlash: false,
+    lastBanner: 'Hold FLIP to raise your flippers — every 8 bumper hits triggers MULTIBALL!',
     winnerId: null,
     seq: 0,
   };
 }
 
-function stepPinball(state: PinballState): PinballState {
-  const now = Date.now();
-  const ball = { ...state.ball };
+function stepPinball(state: PinballState, dtMs: number): PinballState {
+  const dtSec = Math.max(0.008, Math.min(0.08, dtMs / 1000));
   const players = state.players.map((p) => ({ ...p }));
+  let balls = state.balls.map((b) => ({ ...b }));
+  let nextBallId = state.nextBallId;
+  let bumperHits = state.bumperHits;
   let lastHitBumper = -1;
+  let multiballFlash = false;
   let banner = state.lastBanner;
 
-  ball.x += ball.vx;
-  ball.y += ball.vy;
+  for (const ball of balls) {
+    ball.x += ball.vx * dtSec;
+    ball.y += ball.vy * dtSec;
 
-  // Bumper bounces
-  state.bumpers.forEach((b, idx) => {
-    const dx = ball.x - b.x;
-    const dy = ball.y - b.y;
-    const d = Math.hypot(dx, dy);
-    if (d > 0 && d < b.r + 10) {
-      const nx = dx / d;
-      const ny = dy / d;
-      const spd = Math.min(13, Math.max(7.5, Math.hypot(ball.vx, ball.vy) * 1.05));
-      ball.vx = nx * spd;
-      ball.vy = ny * spd;
-      ball.x = b.x + nx * (b.r + 11);
-      ball.y = b.y + ny * (b.r + 11);
-      lastHitBumper = idx;
-    }
-  });
+    state.bumpers.forEach((b, idx) => {
+      const dx = ball.x - b.x;
+      const dy = ball.y - b.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 0 && d < b.r + 10) {
+        const nx = dx / d;
+        const ny = dy / d;
+        const spd = Math.min(340, Math.max(185, Math.hypot(ball.vx, ball.vy) * 1.06));
+        ball.vx = nx * spd;
+        ball.vy = ny * spd;
+        ball.x = b.x + nx * (b.r + 11);
+        ball.y = b.y + ny * (b.r + 11);
+        bumperHits += 1;
+        lastHitBumper = idx;
+      }
+    });
 
-  // Edge goal check
-  const checkEdge = (side: 'bottom' | 'top' | 'left' | 'right') => {
-    const owner = players.find((p) => p.side === side && p.lives > 0);
-    if (!owner) {
-      // Closed wall bounce
-      if (side === 'left') { ball.x = 12; ball.vx = Math.abs(ball.vx); }
-      if (side === 'right') { ball.x = SIZE - 12; ball.vx = -Math.abs(ball.vx); }
-      if (side === 'top') { ball.y = 12; ball.vy = Math.abs(ball.vy); }
-      if (side === 'bottom') { ball.y = SIZE - 12; ball.vy = -Math.abs(ball.vy); }
-      return;
-    }
-    if (now <= owner.flipperActiveUntil) {
-      // Deflected!
-      owner.score += 1;
-      banner = `🔥 ${owner.nickname} deflected with the flipper (+1)!`;
-      if (side === 'left') { ball.x = 24; ball.vx = Math.abs(ball.vx) + 1.5; }
-      if (side === 'right') { ball.x = SIZE - 24; ball.vx = -(Math.abs(ball.vx) + 1.5); }
-      if (side === 'top') { ball.y = 24; ball.vy = Math.abs(ball.vy) + 1.5; }
-      if (side === 'bottom') { ball.y = SIZE - 24; ball.vy = -(Math.abs(ball.vy) + 1.5); }
-    } else {
-      owner.lives -= 1;
-      banner = `💥 Ball slipped past ${owner.nickname}! (${owner.lives} lives left)`;
-      ball.x = 150; ball.y = 150;
-      ball.vx = (Math.random() < 0.5 ? -1 : 1) * 5.8;
-      ball.vy = (Math.random() < 0.5 ? -1 : 1) * 6.0;
-    }
-  };
+    const handleEdge = (side: 'bottom' | 'top' | 'left' | 'right') => {
+      const owner = players.find((p) => p.side === side && p.lives > 0);
+      if (!owner) {
+        if (side === 'left') { ball.x = 12; ball.vx = Math.abs(ball.vx); }
+        if (side === 'right') { ball.x = SIZE - 12; ball.vx = -Math.abs(ball.vx); }
+        if (side === 'top') { ball.y = 12; ball.vy = Math.abs(ball.vy); }
+        if (side === 'bottom') { ball.y = SIZE - 12; ball.vy = -Math.abs(ball.vy); }
+        return;
+      }
+      const inSlot = side === 'left' || side === 'right' ? ball.y >= 80 && ball.y <= 220 : ball.x >= 80 && ball.x <= 220;
+      if (!inSlot || owner.flipperHeld) {
+        if (inSlot && owner.flipperHeld) {
+          owner.score += 1;
+          banner = `⚡ ${owner.nickname} deflected!`;
+        }
+        if (side === 'left') { ball.x = 20; ball.vx = Math.abs(ball.vx) * 1.05; }
+        if (side === 'right') { ball.x = SIZE - 20; ball.vx = -Math.abs(ball.vx) * 1.05; }
+        if (side === 'top') { ball.y = 20; ball.vy = Math.abs(ball.vy) * 1.05; }
+        if (side === 'bottom') { ball.y = SIZE - 20; ball.vy = -Math.abs(ball.vy) * 1.05; }
+      } else {
+        owner.lives -= 1;
+        banner = `💥 Drained past ${owner.nickname}! (${owner.lives}❤️)`;
+        Object.assign(ball, spawnBall(ball.id));
+      }
+    };
 
-  if (ball.x < 10) checkEdge('left');
-  else if (ball.x > SIZE - 10) checkEdge('right');
-  else if (ball.y < 10) checkEdge('top');
-  else if (ball.y > SIZE - 10) checkEdge('bottom');
+    if (ball.x < 10) handleEdge('left');
+    else if (ball.x > SIZE - 10) handleEdge('right');
+    if (ball.y < 10) handleEdge('top');
+    else if (ball.y > SIZE - 10) handleEdge('bottom');
+  }
+
+  // Trigger MULTIBALL every 8 bumper hits (up to 3 active balls)
+  if (bumperHits > 0 && bumperHits % 8 === 0 && balls.length < 3) {
+    balls.push(spawnBall(nextBallId++));
+    multiballFlash = true;
+    banner = `🔥 MULTIBALL (${balls.length} BALLS ACTIVE)!`;
+  }
 
   const alive = players.filter((p) => p.lives > 0);
-  const scorer = players.find((p) => p.score >= 5);
-  const winnerId = scorer?.id ?? (alive.length === 1 && players.length > 1 ? alive[0].id : null);
+  const winnerId = alive.length === 1 && players.length > 1 ? alive[0].id : null;
 
   return {
     ...state,
-    ball,
+    balls,
+    nextBallId,
     players,
+    bumperHits,
     lastHitBumper,
-    lastBanner: winnerId
-      ? `🏆 ${players.find((p) => p.id === winnerId)?.nickname} wins Pinball!`
-      : banner,
+    multiballFlash,
+    lastBanner: winnerId ? `🏆 ${alive[0].nickname} wins Pinball!` : banner,
     winnerId,
     seq: state.seq + 1,
   };
@@ -134,24 +163,33 @@ export function reducePinball(
   senderPlayerId: string
 ): { state: PinballState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
-  if (action.type === 'STEP_SIM') return { state: stepPinball(state) };
+  if (action.type === 'STEP_SIM') return { state: stepPinball(state, action.dtMs ?? 33.33) };
   const players = state.players.map((p) =>
-    p.id === senderPlayerId ? { ...p, flipperActiveUntil: Date.now() + 900 } : p
+    p.id === senderPlayerId ? { ...p, flipperHeld: action.type === 'FLIP_DOWN' } : p
   );
-  return { state: stepPinball({ ...state, players }) };
+  return { state: stepPinball({ ...state, players }, 33) };
 }
 
 export function getPinballBotAction(
   state: PinballState,
-  _botId: string,
+  botId: string,
   difficulty: BotDifficulty = 'normal'
 ): PinballAction | null {
   if (state.winnerId) return null;
-  const flipChance = difficulty === 'smart' ? 0.9 : difficulty === 'normal' ? 0.65 : 0.4;
-  return Math.random() < flipChance ? { type: 'FLIP' } : { type: 'STEP_SIM' };
+  const me = state.players.find((p) => p.id === botId);
+  if (!me || me.lives <= 0) return { type: 'STEP_SIM', dtMs: 50 };
+  const acc = difficulty === 'smart' ? 0.9 : difficulty === 'normal' ? 0.72 : 0.45;
+  const nearEdge = state.balls.some((b) => {
+    if (me.side === 'bottom') return b.y > 220 && b.vy > 0;
+    if (me.side === 'top') return b.y < 80 && b.vy < 0;
+    if (me.side === 'left') return b.x < 80 && b.vx < 0;
+    return b.x > 220 && b.vx > 0;
+  });
+  if (nearEdge && Math.random() < acc) return { type: 'FLIP_DOWN' };
+  if (me.flipperHeld && !nearEdge) return { type: 'FLIP_UP' };
+  return { type: 'STEP_SIM', dtMs: 40 };
 }
 
 export function projectPinball(state: PinballState) {
   return state;
 }
-
