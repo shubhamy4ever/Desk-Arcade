@@ -99,8 +99,9 @@ describe('Automated Bot Soak Test (All Registered Games)', () => {
                 : plugin.getAutoMove
                   ? plugin.getAutoMove(state, bot.playerId)
                   : null;
-            if (!move) continue;
-            const res = plugin.reduce(state, move, bot.playerId);
+            const resolved = move ?? (stallSteps >= 1 && plugin.getAutoMove ? plugin.getAutoMove(state, bot.playerId) : null);
+            if (!resolved) continue;
+            const res = plugin.reduce(state, resolved, bot.playerId);
             if (!res.error) {
               state = res.state;
               validActions += 1;

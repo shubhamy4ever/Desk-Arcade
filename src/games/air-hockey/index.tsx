@@ -149,6 +149,23 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
           ctx.beginPath();
           ctx.arc(px, py, 12, 0, Math.PI * 2);
           ctx.fill();
+
+          if (view.scorePauseMs > 0 && view.scoreOverlay) {
+            ctx.fillStyle = 'rgba(11,14,20,0.68)';
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = '#22D3EE';
+            ctx.font = '900 22px ui-sans-serif, system-ui';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(view.scoreOverlay, width / 2, height / 2 - 14);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '900 18px ui-monospace, monospace';
+            ctx.fillText(`${view.scores[0]} — ${view.scores[1]}`, width / 2, height / 2 + 16);
+            ctx.fillStyle = 'rgba(255,255,255,0.2)';
+            ctx.fillRect(width / 2 - 70, height / 2 + 38, 140, 5);
+            ctx.fillStyle = '#22D3EE';
+            ctx.fillRect(width / 2 - 70, height / 2 + 38, 140 * Math.min(1, view.scorePauseMs / 1500), 5);
+          }
         }}
       />
     </div>

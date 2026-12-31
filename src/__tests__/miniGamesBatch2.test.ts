@@ -22,10 +22,22 @@ describe('Batch 2 Accurate Rewrites (Games 8–14)', () => {
     expect(second.crumbs.length).toBe(1); // blocked by cooldown
   });
 
-  it('9. Smileys uses 7/11/15 swaps & strips owners during shuffle/pick', () => {
+  it('9. Smileys tracks pre-shuffle initialCupOrder, uses 7/11/15 swaps & strips owners during shuffle/pick', () => {
     let s = createInitialSmileyState(PLAYERS, { rounds: 3 }, () => 0.4);
     expect(s.swaps.length).toBe(7);
+    // Applying swaps sequentially to initialCupOrder must exactly reproduce final cupOrder!
+    const sim = [...s.initialCupOrder];
+    for (const [a, b] of s.swaps) {
+      [sim[a], sim[b]] = [sim[b], sim[a]];
+    }
+    expect(sim).toEqual(s.cupOrder);
+    // During 'show', final cupOrder is stripped; initialCupOrder is visible
+    expect(projectSmiley(s).cupOrder.every((x) => x === null)).toBe(true);
+    expect(projectSmiley(s).initialCupOrder.filter(Boolean).length).toBe(PLAYERS.length);
+    // During 'shuffle' & 'pick', both arrays are stripped
     s = reduceSmiley(s, { type: 'START_SHUFFLE' }, 'p1').state;
+    expect(projectSmiley(s).initialCupOrder.every((x) => x === null)).toBe(true);
+    expect(projectSmiley(s).cupOrder.every((x) => x === null)).toBe(true);
     s = reduceSmiley(s, { type: 'START_PICK' }, 'p1').state;
     expect(projectSmiley(s).cupOrder.every((x) => x === null)).toBe(true);
   });

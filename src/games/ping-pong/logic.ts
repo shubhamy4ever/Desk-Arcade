@@ -12,6 +12,8 @@ export interface PingPongState {
   paddles: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; x: number }>;
   scores: [number, number];
   rallyCount: number;
+  scorePauseMs: number;
+  scoreOverlay: string | null;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
@@ -43,6 +45,8 @@ export function createInitialPingPongState(
     })),
     scores: [0, 0],
     rallyCount: 0,
+    scorePauseMs: 0,
+    scoreOverlay: null,
     lastBanner: 'Rally accelerates +7% per paddle hit — add spin with edge hits!',
     winnerId: null,
     seq: 0,
@@ -50,11 +54,23 @@ export function createInitialPingPongState(
 }
 
 function stepPingPong(state: PingPongState, dtMs: number): PingPongState {
-  const dtSec = Math.max(0.008, Math.min(0.08, dtMs / 1000));
+  const dt = Math.max(8, Math.min(80, dtMs));
+  if (state.scorePauseMs > 0) {
+    const rem = Math.max(0, state.scorePauseMs - dt);
+    return {
+      ...state,
+      scorePauseMs: rem,
+      scoreOverlay: rem > 0 ? state.scoreOverlay : null,
+      seq: state.seq + 1,
+    };
+  }
+  const dtSec = dt / 1000;
   const ball = { ...state.ball };
   const scores: [number, number] = [...state.scores];
   let rallyCount = state.rallyCount;
   let banner = state.lastBanner;
+  let scorePauseMs = 0;
+  let scoreOverlay: string | null = null;
 
   ball.x += ball.vx * dtSec;
   ball.y += ball.vy * dtSec;
@@ -79,18 +95,30 @@ function stepPingPong(state: PingPongState, dtMs: number): PingPongState {
   if (ball.y < 6) {
     scores[0] += 1;
     rallyCount = 0;
-    banner = `Point Bottom! (${scores[0]}–${scores[1]})`;
+    const scorer = state.paddles.find((p) => p.team === 0)?.nickname ?? 'Bottom';
+    banner = `Point ${scorer}! (${scores[0]}–${scores[1]})`;
     ball.x = W / 2; ball.y = H / 2; ball.vx = (Math.random() - 0.5) * 160; ball.vy = 185;
-    if (scores[0] >= state.config.targetPts) winnerId = state.paddles.find((p) => p.team === 0)?.id ?? state.paddles[0].id;
+    if (scores[0] >= state.config.targetPts) {
+      winnerId = state.paddles.find((p) => p.team === 0)?.id ?? state.paddles[0].id;
+    } else {
+      scorePauseMs = 1500;
+      scoreOverlay = `POINT ${scorer.toUpperCase()}!`;
+    }
   } else if (ball.y > H - 6) {
     scores[1] += 1;
     rallyCount = 0;
-    banner = `Point Top! (${scores[0]}–${scores[1]})`;
+    const scorer = state.paddles.find((p) => p.team === 1)?.nickname ?? 'Top';
+    banner = `Point ${scorer}! (${scores[0]}–${scores[1]})`;
     ball.x = W / 2; ball.y = H / 2; ball.vx = (Math.random() - 0.5) * 160; ball.vy = -185;
-    if (scores[1] >= state.config.targetPts) winnerId = state.paddles.find((p) => p.team === 1)?.id ?? state.paddles[0].id;
+    if (scores[1] >= state.config.targetPts) {
+      winnerId = state.paddles.find((p) => p.team === 1)?.id ?? state.paddles[0].id;
+    } else {
+      scorePauseMs = 1500;
+      scoreOverlay = `POINT ${scorer.toUpperCase()}!`;
+    }
   }
 
-  return { ...state, ball, scores, rallyCount, lastBanner: banner, winnerId, seq: state.seq + 1 };
+  return { ...state, ball, scores, rallyCount, scorePauseMs, scoreOverlay, lastBanner: banner, winnerId, seq: state.seq + 1 };
 }
 
 export function reducePingPong(

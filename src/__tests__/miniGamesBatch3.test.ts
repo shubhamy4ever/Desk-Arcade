@@ -31,6 +31,8 @@ describe('Mini Games Batch 3 (#15–#21)', () => {
     s = reduceFootball(s, { type: 'STEP_SIM', dtMs: 50 }, 'p1').state;
     expect(s.scores[0]).toBe(1);
     expect(s.lastGoalSeq).toBeGreaterThan(0);
+    expect(s.scorePauseMs).toBeGreaterThan(0);
+    expect(s.scoreOverlay).toBeTruthy();
   });
 
   it('air-hockey clamps mallets to halves and bounces puck cleanly', () => {

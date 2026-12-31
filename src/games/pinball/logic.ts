@@ -22,6 +22,8 @@ export interface PinballState {
   bumperHits: number;
   lastHitBumper: number;
   multiballFlash: boolean;
+  scorePauseMs: number;
+  scoreOverlay: string | null;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
@@ -64,6 +66,8 @@ export function createInitialPinballState(roomPlayers: RoomPlayer[]): PinballSta
     bumperHits: 0,
     lastHitBumper: -1,
     multiballFlash: false,
+    scorePauseMs: 0,
+    scoreOverlay: null,
     lastBanner: 'Hold FLIP to raise your flippers — every 8 bumper hits triggers MULTIBALL!',
     winnerId: null,
     seq: 0,
@@ -71,13 +75,25 @@ export function createInitialPinballState(roomPlayers: RoomPlayer[]): PinballSta
 }
 
 function stepPinball(state: PinballState, dtMs: number): PinballState {
-  const dtSec = Math.max(0.008, Math.min(0.08, dtMs / 1000));
+  const dt = Math.max(8, Math.min(80, dtMs));
+  if (state.scorePauseMs > 0) {
+    const rem = Math.max(0, state.scorePauseMs - dt);
+    return {
+      ...state,
+      scorePauseMs: rem,
+      scoreOverlay: rem > 0 ? state.scoreOverlay : null,
+      seq: state.seq + 1,
+    };
+  }
+  const dtSec = dt / 1000;
   const players = state.players.map((p) => ({ ...p }));
   let balls = state.balls.map((b) => ({ ...b }));
   let nextBallId = state.nextBallId;
   let bumperHits = state.bumperHits;
   let lastHitBumper = -1;
   let multiballFlash = false;
+  let scorePauseMs = 0;
+  let scoreOverlay: string | null = null;
   let banner = state.lastBanner;
 
   for (const ball of balls) {
@@ -123,6 +139,8 @@ function stepPinball(state: PinballState, dtMs: number): PinballState {
       } else {
         owner.lives -= 1;
         banner = `💥 Drained past ${owner.nickname}! (${owner.lives}❤️)`;
+        scorePauseMs = 1100;
+        scoreOverlay = `−1♥ ${owner.nickname.toUpperCase()}`;
         Object.assign(ball, spawnBall(ball.id));
       }
     };
@@ -151,6 +169,8 @@ function stepPinball(state: PinballState, dtMs: number): PinballState {
     bumperHits,
     lastHitBumper,
     multiballFlash,
+    scorePauseMs: winnerId ? 0 : scorePauseMs,
+    scoreOverlay: winnerId ? null : scoreOverlay,
     lastBanner: winnerId ? `🏆 ${alive[0].nickname} wins Pinball!` : banner,
     winnerId,
     seq: state.seq + 1,

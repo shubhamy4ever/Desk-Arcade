@@ -12,8 +12,13 @@ export interface SmileyShuffleState {
   round: number;
   maxRounds: number;
   players: Array<{ id: string; nickname: string; color: string; emoji: string; score: number }>;
-  cupOrder: Array<string | null>; // owner playerId or null decoy
+  /** Exact pre-shuffle starting layout (shown during 'show', stripped during 'shuffle'/'pick'). */
+  initialCupOrder: Array<string | null>;
+  /** Final post-shuffle layout (stripped during 'show'/'shuffle'/'pick', revealed in 'reveal'/'finished'). */
+  cupOrder: Array<string | null>;
   swaps: Array<[number, number]>;
+  swapDurationMs: number;
+  phaseStartedAt: number;
   picks: Record<string, number>;
   lastBanner: string;
   winnerId: string | null;
@@ -26,17 +31,33 @@ export type SmileyAction =
   | { type: 'PICK'; slot: number }
   | { type: 'NEXT_ROUND' };
 
+const SWAP_COUNTS = [7, 11, 15, 17, 19];
+const SWAP_DURATIONS = [460, 380, 310, 270, 240];
+
 function setupRound(
   players: SmileyShuffleState['players'],
   round: number,
   rng: () => number
-): { cupOrder: Array<string | null>; swaps: Array<[number, number]> } {
+): {
+  initialCupOrder: Array<string | null>;
+  cupOrder: Array<string | null>;
+  swaps: Array<[number, number]>;
+  swapDurationMs: number;
+} {
   const numCups = Math.min(8, Math.max(5, players.length + 1 + round));
-  const cupOrder: Array<string | null> = Array.from({ length: numCups }, (_, i) =>
+  const initialCupOrder: Array<string | null> = Array.from({ length: numCups }, (_, i) =>
     i < players.length ? players[i].id : null
   );
-  const swapCounts = [7, 11, 15, 17, 19];
-  const swapCount = swapCounts[Math.min(swapCounts.length - 1, round - 1)];
+  // Randomize starting slot placement so player smileys aren't always in slots 1..N
+  for (let i = initialCupOrder.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [initialCupOrder[i], initialCupOrder[j]] = [initialCupOrder[j], initialCupOrder[i]];
+  }
+
+  const cupOrder = [...initialCupOrder];
+  const rIdx = Math.min(SWAP_COUNTS.length - 1, Math.max(0, round - 1));
+  const swapCount = SWAP_COUNTS[rIdx];
+  const swapDurationMs = SWAP_DURATIONS[rIdx];
   const swaps: Array<[number, number]> = [];
   for (let i = 0; i < swapCount; i++) {
     const a = Math.floor(rng() * numCups);
@@ -47,7 +68,7 @@ function setupRound(
     cupOrder[a] = cupOrder[b];
     cupOrder[b] = tmp;
   }
-  return { cupOrder, swaps };
+  return { initialCupOrder, cupOrder, swaps, swapDurationMs };
 }
 
 export function createInitialSmileyState(
@@ -67,15 +88,18 @@ export function createInitialSmileyState(
     emoji: p.emoji,
     score: 0,
   }));
-  const { cupOrder, swaps } = setupRound(players, 1, rng);
+  const { initialCupOrder, cupOrder, swaps, swapDurationMs } = setupRound(players, 1, rng);
   return {
     config,
     phase: 'show',
     round: 1,
     maxRounds: config.rounds,
     players,
+    initialCupOrder,
     cupOrder,
     swaps,
+    swapDurationMs,
+    phaseStartedAt: Date.now(),
     picks: {},
     lastBanner: 'MEMORIZE YOUR SMILEY before the shells flip!',
     winnerId: null,
@@ -91,13 +115,16 @@ export function reduceSmiley(
 ): { state: SmileyShuffleState; error?: string } {
   if (state.phase === 'finished') return { state, error: 'Match finished.' };
 
+  const now = Date.now();
+
   if (action.type === 'START_SHUFFLE') {
     if (state.phase !== 'show') return { state };
     return {
       state: {
         ...state,
         phase: 'shuffle',
-        lastBanner: `Shuffling (${state.swaps.length} swaps) — eyes locked!`,
+        phaseStartedAt: now,
+        lastBanner: `Watch closely — ${state.swaps.length} swaps!`,
         seq: state.seq + 1,
       },
     };
@@ -108,6 +135,7 @@ export function reduceSmiley(
       state: {
         ...state,
         phase: 'pick',
+        phaseStartedAt: now,
         lastBanner: 'Tap the shell hiding YOUR smiley colour!',
         seq: state.seq + 1,
       },
@@ -116,14 +144,17 @@ export function reduceSmiley(
   if (action.type === 'NEXT_ROUND') {
     if (state.phase !== 'reveal') return { state };
     const nextRound = state.round + 1;
-    const { cupOrder, swaps } = setupRound(state.players, nextRound, rng);
+    const { initialCupOrder, cupOrder, swaps, swapDurationMs } = setupRound(state.players, nextRound, rng);
     return {
       state: {
         ...state,
         phase: 'show',
         round: nextRound,
+        initialCupOrder,
         cupOrder,
         swaps,
+        swapDurationMs,
+        phaseStartedAt: now,
         picks: {},
         lastBanner: `Round ${nextRound} — MEMORIZE YOUR SMILEY!`,
         seq: state.seq + 1,
@@ -133,6 +164,9 @@ export function reduceSmiley(
 
   if (state.phase !== 'pick') return { state, error: 'Wait for shuffling to finish.' };
   if (state.picks[senderPlayerId] !== undefined) return { state, error: 'Already picked.' };
+  if (action.slot < 0 || action.slot >= state.cupOrder.length) {
+    return { state, error: 'Invalid shell.' };
+  }
   const picks = { ...state.picks, [senderPlayerId]: action.slot };
   if (!state.players.every((p) => picks[p.id] !== undefined)) {
     return { state: { ...state, picks, seq: state.seq + 1 } };
@@ -152,6 +186,7 @@ export function reduceSmiley(
       players,
       picks,
       phase: done ? 'finished' : 'reveal',
+      phaseStartedAt: now,
       lastBanner: done ? 'Final shells revealed!' : 'Shells flipped — check who tracked accurately!',
       winnerId,
       seq: state.seq + 1,
@@ -159,14 +194,15 @@ export function reduceSmiley(
   };
 }
 
+/**
+ * Bots ONLY pick during 'pick' phase — NEVER skip 'show' or 'shuffle' animations!
+ * (Phase pacing is driven strictly by SmileyBoard's animation clock.)
+ */
 export function getSmileyBotAction(
   state: SmileyShuffleState,
   botId: string,
   difficulty: BotDifficulty = 'normal'
 ): SmileyAction | null {
-  if (state.phase === 'show') return { type: 'START_SHUFFLE' };
-  if (state.phase === 'shuffle') return { type: 'START_PICK' };
-  if (state.phase === 'reveal') return { type: 'NEXT_ROUND' };
   if (state.phase === 'pick' && state.picks[botId] === undefined) {
     const slipRate = difficulty === 'smart' ? 0.015 : difficulty === 'normal' ? 0.05 : 0.12;
     const stayProb = Math.pow(1 - slipRate, state.swaps.length);
@@ -180,13 +216,34 @@ export function getSmileyBotAction(
   return null;
 }
 
-export function projectSmiley(state: SmileyShuffleState) {
-  // SECURITY: Completely mask cup owners during shuffle & pick!
-  return {
-    ...state,
-    cupOrder:
-      state.phase === 'pick' || state.phase === 'shuffle'
-        ? state.cupOrder.map(() => null)
-        : state.cupOrder,
-  };
+/** Fallback auto-advance helper for tests/watchdog only (never called by Host live scheduler). */
+export function getSmileyAutoAction(
+  state: SmileyShuffleState,
+  botId: string
+): SmileyAction | null {
+  if (state.phase === 'show') return { type: 'START_SHUFFLE' };
+  if (state.phase === 'shuffle') return { type: 'START_PICK' };
+  if (state.phase === 'reveal') return { type: 'NEXT_ROUND' };
+  return getSmileyBotAction(state, botId, 'normal');
+}
+
+export function projectSmiley(state: SmileyShuffleState): SmileyShuffleState {
+  // SECURITY:
+  // - 'show': expose ONLY initialCupOrder so players memorize true starting positions; mask final cupOrder.
+  // - 'shuffle' & 'pick': completely mask BOTH arrays (client animates swaps identically without knowing owners!).
+  // - 'reveal' & 'finished': expose final cupOrder.
+  if (state.phase === 'show') {
+    return {
+      ...state,
+      cupOrder: state.cupOrder.map(() => null),
+    };
+  }
+  if (state.phase === 'shuffle' || state.phase === 'pick') {
+    return {
+      ...state,
+      initialCupOrder: state.initialCupOrder.map(() => null),
+      cupOrder: state.cupOrder.map(() => null),
+    };
+  }
+  return state;
 }

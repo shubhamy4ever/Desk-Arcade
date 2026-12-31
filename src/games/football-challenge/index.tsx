@@ -184,6 +184,23 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
 
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
+
+          if (view.scorePauseMs > 0 && view.scoreOverlay) {
+            ctx.fillStyle = 'rgba(11,14,20,0.68)';
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = '#FACC15';
+            ctx.font = '900 22px ui-sans-serif, system-ui';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(view.scoreOverlay, width / 2, height / 2 - 12);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '900 18px ui-monospace, monospace';
+            ctx.fillText(`${view.scores[0]} — ${view.scores[1]}`, width / 2, height / 2 + 16);
+            ctx.fillStyle = 'rgba(255,255,255,0.2)';
+            ctx.fillRect(width / 2 - 70, height / 2 + 36, 140, 5);
+            ctx.fillStyle = '#10B981';
+            ctx.fillRect(width / 2 - 70, height / 2 + 36, 140 * Math.min(1, view.scorePauseMs / 1600), 5);
+          }
         }}
       />
 

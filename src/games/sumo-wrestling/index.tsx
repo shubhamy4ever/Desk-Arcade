@@ -61,6 +61,15 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
   const hitStopRef = useRef(new HitStopController());
   const lastColRef = useRef(0);
   const smoothWrestlersRef = useRef<Record<string, { x: number; y: number; angle: number }>>({});
+  const lastPauseRef = useRef(false);
+
+  useEffect(() => {
+    const active = view.scorePauseMs > 0;
+    if (active && !lastPauseRef.current) {
+      playSfx('score');
+    }
+    lastPauseRef.current = active;
+  }, [view.scorePauseMs]);
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
@@ -194,6 +203,23 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
 
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
+
+          if (view.scorePauseMs > 0 && view.scoreOverlay) {
+            ctx.fillStyle = 'rgba(11,14,20,0.72)';
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = '#FBBF24';
+            ctx.font = '900 20px ui-sans-serif, system-ui';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(view.scoreOverlay, width / 2, height / 2 - 10);
+            ctx.fillStyle = '#F8FAFC';
+            ctx.font = '700 12px ui-sans-serif, system-ui';
+            ctx.fillText('NEXT BOUT IN…', width / 2, height / 2 + 16);
+            ctx.fillStyle = 'rgba(255,255,255,0.2)';
+            ctx.fillRect(width / 2 - 70, height / 2 + 34, 140, 5);
+            ctx.fillStyle = '#FBBF24';
+            ctx.fillRect(width / 2 - 70, height / 2 + 34, 140 * Math.min(1, view.scorePauseMs / 1650), 5);
+          }
           ctx.restore();
         }}
       />

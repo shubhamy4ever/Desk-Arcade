@@ -14,6 +14,8 @@ export interface FootballState {
   simTimeMs: number;
   timeLimitMs: number;
   lastGoalSeq: number;
+  scorePauseMs: number;
+  scoreOverlay: string | null;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
@@ -67,6 +69,8 @@ export function createInitialFootballState(
     simTimeMs: 0,
     timeLimitMs: 90000,
     lastGoalSeq: 0,
+    scorePauseMs: 0,
+    scoreOverlay: null,
     lastBanner: 'Hold SPRINT to run forward & kick — release to spin clockwise!',
     winnerId: null,
     seq: 0,
@@ -75,12 +79,23 @@ export function createInitialFootballState(
 
 function stepFootball(state: FootballState, dtMs: number): FootballState {
   const dt = Math.max(8, Math.min(80, dtMs));
+  if (state.scorePauseMs > 0) {
+    const rem = Math.max(0, state.scorePauseMs - dt);
+    return {
+      ...state,
+      scorePauseMs: rem,
+      scoreOverlay: rem > 0 ? state.scoreOverlay : null,
+      seq: state.seq + 1,
+    };
+  }
   const dtSec = dt / 1000;
   const ball = { ...state.ball };
   let players = state.players.map((p) => ({ ...p }));
   let scores: [number, number] = [...state.scores];
   let banner = state.lastBanner;
   let lastGoalSeq = state.lastGoalSeq;
+  let scorePauseMs = 0;
+  let scoreOverlay: string | null = null;
   const seq = state.seq + 1;
   const simTimeMs = state.simTimeMs + dt;
 
@@ -124,21 +139,29 @@ function stepFootball(state: FootballState, dtMs: number): FootballState {
   let winnerId: string | null = null;
   if (ball.x < 8 && inMouth) {
     scores[1] += 1;
-    banner = `⚽ GOAL Right Team! (${scores[0]}–${scores[1]})`;
+    const scorer = players.find((p) => p.team === 1)?.nickname ?? 'Right Team';
+    banner = `⚽ GOAL ${scorer}! (${scores[0]}–${scores[1]})`;
     lastGoalSeq = seq;
     ball.x = W / 2; ball.y = H / 2; ball.vx = 0; ball.vy = 0;
     players = resetKickoff(players);
     if (scores[1] >= state.config.targetGoals || simTimeMs >= state.timeLimitMs) {
       winnerId = players.find((p) => p.team === 1)?.id ?? players[0].id;
+    } else {
+      scorePauseMs = 1600;
+      scoreOverlay = `⚽ GOAL! ${scorer.toUpperCase()}`;
     }
   } else if (ball.x > W - 8 && inMouth) {
     scores[0] += 1;
-    banner = `⚽ GOAL Left Team! (${scores[0]}–${scores[1]})`;
+    const scorer = players.find((p) => p.team === 0)?.nickname ?? 'Left Team';
+    banner = `⚽ GOAL ${scorer}! (${scores[0]}–${scores[1]})`;
     lastGoalSeq = seq;
     ball.x = W / 2; ball.y = H / 2; ball.vx = 0; ball.vy = 0;
     players = resetKickoff(players);
     if (scores[0] >= state.config.targetGoals || simTimeMs >= state.timeLimitMs) {
       winnerId = players.find((p) => p.team === 0)?.id ?? players[0].id;
+    } else {
+      scorePauseMs = 1600;
+      scoreOverlay = `⚽ GOAL! ${scorer.toUpperCase()}`;
     }
   } else {
     if (ball.x < 12) { ball.x = 12; ball.vx = Math.abs(ball.vx) * 0.86; }
@@ -149,7 +172,7 @@ function stepFootball(state: FootballState, dtMs: number): FootballState {
     }
   }
 
-  return { ...state, ball, players, scores, simTimeMs, lastGoalSeq, lastBanner: banner, winnerId, seq };
+  return { ...state, ball, players, scores, simTimeMs, lastGoalSeq, scorePauseMs, scoreOverlay, lastBanner: banner, winnerId, seq };
 }
 
 export function reduceFootball(

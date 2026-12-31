@@ -19,6 +19,8 @@ export interface BallPushState {
   scores: [number, number];
   targetGoals: number;
   simTimeMs: number;
+  scorePauseMs: number;
+  scoreOverlay: string | null;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
@@ -58,6 +60,8 @@ export function createInitialBallPushState(roomPlayers: RoomPlayer[]): BallPushS
     scores: [0, 0],
     targetGoals: 3,
     simTimeMs: 0,
+    scorePauseMs: 0,
+    scoreOverlay: null,
     lastBanner: 'Tap to rapid-fire orbs — HOLD 0.6s for a 2.5× Power Orb!',
     winnerId: null,
     seq: 0,
@@ -66,11 +70,22 @@ export function createInitialBallPushState(roomPlayers: RoomPlayer[]): BallPushS
 
 function stepBallPush(state: BallPushState, dtMs: number): BallPushState {
   const dt = Math.max(8, Math.min(80, dtMs));
+  if (state.scorePauseMs > 0) {
+    const rem = Math.max(0, state.scorePauseMs - dt);
+    return {
+      ...state,
+      scorePauseMs: rem,
+      scoreOverlay: rem > 0 ? state.scoreOverlay : null,
+      seq: state.seq + 1,
+    };
+  }
   const dtSec = dt / 1000;
   const simTimeMs = state.simTimeMs + dt;
   const ball = { ...state.ball };
   const scores: [number, number] = [...state.scores];
   let banner = state.lastBanner;
+  let scorePauseMs = 0;
+  let scoreOverlay: string | null = null;
 
   const turrets = state.turrets.map((t, idx) => {
     const base = t.team === 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -111,17 +126,29 @@ function stepBallPush(state: BallPushState, dtMs: number): BallPushState {
   let winnerId: string | null = null;
   if (ball.y < 32) {
     scores[0] += 1;
-    banner = `💥 Bottom Team GOAL! (${scores[0]}–${scores[1]})`;
+    const scorer = turrets.find((t) => t.team === 0)?.nickname ?? 'Bottom Team';
+    banner = `💥 ${scorer} GOAL! (${scores[0]}–${scores[1]})`;
     ball.x = W / 2; ball.y = H / 2; ball.vx = 0; ball.vy = 0;
-    if (scores[0] >= state.targetGoals) winnerId = turrets.find((t) => t.team === 0)?.id ?? turrets[0].id;
+    if (scores[0] >= state.targetGoals) {
+      winnerId = turrets.find((t) => t.team === 0)?.id ?? turrets[0].id;
+    } else {
+      scorePauseMs = 1500;
+      scoreOverlay = `💥 GOAL! ${scorer.toUpperCase()}`;
+    }
   } else if (ball.y > H - 32) {
     scores[1] += 1;
-    banner = `💥 Top Team GOAL! (${scores[0]}–${scores[1]})`;
+    const scorer = turrets.find((t) => t.team === 1)?.nickname ?? 'Top Team';
+    banner = `💥 ${scorer} GOAL! (${scores[0]}–${scores[1]})`;
     ball.x = W / 2; ball.y = H / 2; ball.vx = 0; ball.vy = 0;
-    if (scores[1] >= state.targetGoals) winnerId = turrets.find((t) => t.team === 1)?.id ?? turrets[0].id;
+    if (scores[1] >= state.targetGoals) {
+      winnerId = turrets.find((t) => t.team === 1)?.id ?? turrets[0].id;
+    } else {
+      scorePauseMs = 1500;
+      scoreOverlay = `💥 GOAL! ${scorer.toUpperCase()}`;
+    }
   }
 
-  return { ...state, ball, turrets, orbs: keepOrbs, scores, simTimeMs, lastBanner: banner, winnerId, seq: state.seq + 1 };
+  return { ...state, ball, turrets, orbs: keepOrbs, scores, simTimeMs, scorePauseMs, scoreOverlay, lastBanner: banner, winnerId, seq: state.seq + 1 };
 }
 
 export function reduceBallPush(

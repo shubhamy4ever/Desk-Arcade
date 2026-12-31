@@ -19,6 +19,15 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
 }) => {
   const particlesRef = useRef(new ParticleSystem(120, 8));
   const smoothBallsRef = useRef<Record<number, { x: number; y: number }>>({});
+  const lastPauseRef = useRef(false);
+
+  useEffect(() => {
+    const active = view.scorePauseMs > 0;
+    if (active && !lastPauseRef.current) {
+      playSfx('buzzer');
+    }
+    lastPauseRef.current = active;
+  }, [view.scorePauseMs]);
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
@@ -123,6 +132,20 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
 
           particlesRef.current.update(dt);
           particlesRef.current.render(ctx);
+
+          if (view.scorePauseMs > 0 && view.scoreOverlay) {
+            ctx.fillStyle = 'rgba(11,14,20,0.68)';
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = '#FB7185';
+            ctx.font = '900 22px ui-sans-serif, system-ui';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(view.scoreOverlay, width / 2, height / 2 - 8);
+            ctx.fillStyle = 'rgba(255,255,255,0.2)';
+            ctx.fillRect(width / 2 - 60, height / 2 + 18, 120, 5);
+            ctx.fillStyle = '#FB7185';
+            ctx.fillRect(width / 2 - 60, height / 2 + 18, 120 * Math.min(1, view.scorePauseMs / 1100), 5);
+          }
         }}
       />
 

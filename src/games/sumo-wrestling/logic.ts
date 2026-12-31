@@ -31,6 +31,8 @@ export interface SumoState {
   round: number;
   simTimeMs: number;
   lastCollisionSeq: number;
+  scorePauseMs: number;
+  scoreOverlay: string | null;
   lastBanner: string;
   winnerId: string | null;
   seq: number;
@@ -88,6 +90,8 @@ export function createInitialSumoState(
     round: 1,
     simTimeMs: 0,
     lastCollisionSeq: 0,
+    scorePauseMs: 0,
+    scoreOverlay: null,
     lastBanner: 'Hold CHARGE to run straight forward — release to spin clockwise!',
     winnerId: null,
     seq: 0,
@@ -96,6 +100,15 @@ export function createInitialSumoState(
 
 function stepPhysics(state: SumoState, dtMs: number): SumoState {
   const dt = Math.max(8, Math.min(80, dtMs));
+  if (state.scorePauseMs > 0) {
+    const rem = Math.max(0, state.scorePauseMs - dt);
+    return {
+      ...state,
+      scorePauseMs: rem,
+      scoreOverlay: rem > 0 ? state.scoreOverlay : null,
+      seq: state.seq + 1,
+    };
+  }
   const dtSec = dt / 1000;
   const simTimeMs = state.simTimeMs + dt;
   const ringRadius =
@@ -200,6 +213,8 @@ function stepPhysics(state: SumoState, dtMs: number): SumoState {
     round: state.round + 1,
     simTimeMs: 0,
     lastCollisionSeq,
+    scorePauseMs: 1650,
+    scoreOverlay: `ROUND ${state.round}: ${winners[0].nickname.toUpperCase()}!`,
     lastBanner: `Round ${state.round} → ${winners[0].nickname}! Next bout!`,
     seq,
   };
