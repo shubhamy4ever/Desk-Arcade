@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_PEN_FIGHT_CONFIG,
   DESK_H,
   DESK_W,
   PEN_SPECS,
@@ -8,8 +9,36 @@ import {
   reducePenFight,
   type PenClass,
   type PenFightAction,
+  type PenFightConfig,
   type PenFightState,
 } from './logic';
+
+const PenFightSettings: React.FC<GameSettingsProps<PenFightConfig>> = ({
+  config,
+  onChange,
+  disabled,
+}) => (
+  <div className="flex items-center justify-between gap-2 text-xs">
+    <span className="text-slate-300 font-semibold">Mode (4p)</span>
+    <div className="flex gap-1">
+      {(['ffa', 'teams'] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ mode: m })}
+          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+            config.mode === m
+              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+              : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          {m === 'ffa' ? 'Free-For-All' : '2v2 Teams'}
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = ((b - a + Math.PI) % (2 * Math.PI)) - Math.PI;
@@ -207,24 +236,25 @@ export const penFightPlugin: GamePlugin<
   PenFightState,
   PenFightState,
   PenFightAction,
-  Record<string, never>
+  PenFightConfig
 > = {
   id: 'pen-fight',
   name: 'Classroom Pen Fight',
-  tagline: 'Drag-and-flick Matter.js desk duel with 3 pen weight classes',
+  tagline: 'Drag-and-flick 2–4p Matter.js desk duel with 2v2 teams & pen classes!',
   category: 'physics',
   playStyle: 'silent',
+  supports2v2: true,
   rulesSummary: [
+    'Play 2–4p Free-For-All or 4p 2v2 Teams (Bottom duo vs Top duo).',
     'Choose your pen weight: Ballpoint (light/fast), Gel (balanced), or Metal Tank (heavy).',
-    'Drag back anywhere on the desk and release to flick your pen.',
-    'Knock the rival pen off the desk edge to win!',
+    'Drag back anywhere on the desk and release to flick your pen. Last pen/team standing wins!',
   ],
   minPlayers: 2,
-  maxPlayers: 2,
+  maxPlayers: 4,
   icon: '🖊️',
   accentColor: '#FB923C',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialPenFightState(players),
+  defaultConfig: DEFAULT_PEN_FIGHT_CONFIG,
+  createInitialState: createInitialPenFightState,
   reduce: (s, a, id) => reducePenFight(s, a, id),
   projectForPlayer: (s) => s,
   getWinnerId: (s) => s.winnerId,
@@ -232,7 +262,12 @@ export const penFightPlugin: GamePlugin<
     s.winnerId ? null : s.pens[s.currentTurnIndex]?.id ?? null,
   getBotMove: (s, botId) => {
     const me = s.pens[s.currentTurnIndex];
-    const opp = s.pens.find((p) => p.id !== botId);
+    const opp = s.pens.find(
+      (p) =>
+        p.id !== botId &&
+        !p.offDesk &&
+        !(s.config.mode === 'teams' && s.pens.length === 4 && p.team === me?.team)
+    );
     if (s.winnerId || !me || me.id !== botId || !opp) return null;
     const vx = opp.x - me.x;
     const vy = opp.y - me.y;
@@ -245,5 +280,6 @@ export const penFightPlugin: GamePlugin<
     };
   },
   renderBoard: PenFightBoard,
+  renderSettings: PenFightSettings,
 };
 

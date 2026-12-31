@@ -7,15 +7,40 @@ import {
   ScreenShakeController,
   slerpAngle,
 } from '../../engines/fx';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_CROC_CONFIG,
   createInitialCrocState,
   getCrocBotAction,
   projectCroc,
   reduceCroc,
   type CrocAction,
+  type CrocConfig,
   type CrocState,
 } from './logic';
+
+const CrocSettings: React.FC<GameSettingsProps<CrocConfig>> = ({ config, onChange, disabled }) => (
+  <div className="flex items-center justify-between gap-2 text-xs">
+    <span className="text-slate-300 font-semibold">Jaw Size (Teeth)</span>
+    <div className="flex gap-1">
+      {(['auto', '12', '16', '20'] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ teethMode: m })}
+          className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+            config.teethMode === m
+              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+              : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          {m === 'auto' ? 'Auto' : m}
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAction>> = ({
   view,
@@ -154,9 +179,17 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
       />
       </div>
 
-      {/* 12 Interactive Lower-Jaw Teeth */}
-      <div className="w-full shrink-0 glass-panel rounded-3xl p-3 space-y-2 border border-emerald-500/35">
-        <div className="grid grid-cols-6 gap-1.5">
+      {/* Interactive Lower-Jaw Teeth (auto-scales for 12 / 16 / 20 teeth!) */}
+      <div className="w-full shrink-0 glass-panel rounded-3xl p-2.5 space-y-2 border border-emerald-500/35">
+        <div
+          className={`grid gap-1.5 ${
+            view.teethCount >= 20
+              ? 'grid-cols-5 sm:grid-cols-10'
+              : view.teethCount >= 16
+                ? 'grid-cols-4 sm:grid-cols-8'
+                : 'grid-cols-6'
+          }`}
+        >
           {Array.from({ length: view.teethCount }, (_, idx) => {
             const pressed = view.pressedTeeth.includes(idx);
             const isHighlighted = isMyTurn && idx === highlightedTooth;
@@ -166,7 +199,7 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
                 type="button"
                 disabled={!isMyTurn || pressed}
                 onClick={() => dispatch({ type: 'PRESS_TOOTH', index: idx })}
-                className={`h-14 rounded-b-2xl rounded-t-md border-2 font-mono text-xs font-black transition-transform duration-150 ${
+                className={`${view.teethCount >= 16 ? 'h-11' : 'h-14'} rounded-b-2xl rounded-t-md border-2 font-mono text-xs font-black transition-transform duration-150 ${
                   pressed
                     ? 'bg-rose-950/60 border-rose-900/40 text-rose-400/50 scale-y-50 translate-y-2'
                     : isHighlighted
@@ -200,7 +233,7 @@ export const crocodileChompPlugin: GamePlugin<
   CrocState,
   ReturnType<typeof projectCroc>,
   CrocAction,
-  Record<string, never>
+  CrocConfig
 > = {
   id: 'crocodile-chomp',
   name: 'Crocodile',
@@ -211,7 +244,7 @@ export const crocodileChompPlugin: GamePlugin<
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    '12 teeth with 1 secret trap tooth (never sent over the wire).',
+    '12, 16, or 20 teeth (auto-scales for bigger groups) with 1 secret trap tooth.',
     'Tap any tooth directly OR press Space / button to press the hopping highlighted tooth.',
     'Snap shuts jaws violently & eliminates you (2p mode: 3 lives). Last standing wins!',
   ],
@@ -219,7 +252,7 @@ export const crocodileChompPlugin: GamePlugin<
   maxPlayers: 8,
   icon: '🐊',
   accentColor: '#10B981',
-  defaultConfig: {},
+  defaultConfig: DEFAULT_CROC_CONFIG,
   createInitialState: createInitialCrocState,
   reduce: (s, a, id) => reduceCroc(s, a, id),
   projectForPlayer: projectCroc,
@@ -229,4 +262,5 @@ export const crocodileChompPlugin: GamePlugin<
   getBotMove: (s, id) => getCrocBotAction(s, id, 'normal'),
   getAutoMove: (s, id) => getCrocBotAction(s, id, 'normal'),
   renderBoard: CrocBoard,
+  renderSettings: CrocSettings,
 };

@@ -1,5 +1,13 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export interface CrocConfig {
+  teethMode: 'auto' | '12' | '16' | '20';
+}
+
+export const DEFAULT_CROC_CONFIG: CrocConfig = {
+  teethMode: 'auto',
+};
+
 export interface CrocState {
   teethCount: number;
   players: Array<{ id: string; nickname: string; color: string; emoji: string; lives: number; eliminated: boolean }>;
@@ -14,11 +22,19 @@ export interface CrocState {
 
 export type CrocAction = { type: 'PRESS_TOOTH'; index: number };
 
-const TEETH_COUNT = 12;
+function resolveTeethCount(playerCount: number, config?: Partial<CrocConfig>): number {
+  if (config?.teethMode === '12') return 12;
+  if (config?.teethMode === '16') return 16;
+  if (config?.teethMode === '20') return 20;
+  // Auto-scale jaw size cleanly for bigger groups!
+  if (playerCount >= 7) return 20;
+  if (playerCount >= 5) return 16;
+  return 12;
+}
 
 export function createInitialCrocState(
   roomPlayers: RoomPlayer[],
-  _config?: unknown,
+  config: Partial<CrocConfig> = DEFAULT_CROC_CONFIG,
   rng: () => number = Math.random
 ): CrocState {
   const players = roomPlayers.slice(0, 8).map((p) => ({
@@ -29,15 +45,16 @@ export function createInitialCrocState(
     lives: roomPlayers.length === 2 ? 3 : 1,
     eliminated: false,
   }));
+  const teethCount = resolveTeethCount(players.length, config);
   const startIdx = Math.floor(rng() * players.length);
   return {
-    teethCount: TEETH_COUNT,
+    teethCount,
     players,
     turnIndex: startIdx,
     pressedTeeth: [],
-    trapIndex: Math.floor(rng() * TEETH_COUNT),
+    trapIndex: Math.floor(rng() * teethCount),
     lastSnapped: false,
-    lastBanner: `${players[startIdx]?.nickname ?? 'Player'} starts — pick any upright white tooth!`,
+    lastBanner: `${players[startIdx]?.nickname ?? 'Player'} starts — ${teethCount} teeth, 1 trap!`,
     winnerId: null,
     seq: 0,
   };
@@ -114,7 +131,6 @@ export function getCrocBotAction(
     (i) => !state.pressedTeeth.includes(i)
   );
   if (open.length === 0) return null;
-  // Never cheats — always random upright tooth!
   return { type: 'PRESS_TOOTH', index: open[Math.floor(Math.random() * open.length)] };
 }
 

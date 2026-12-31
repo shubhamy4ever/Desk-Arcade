@@ -44,39 +44,13 @@ interface ShockRing {
   maxR: number;
 }
 
-interface GridCellProps {
+interface OptimisticTap {
   r: number;
   c: number;
-  ownerColor: string | null;
-  turnColor: string;
-  isLastMove: boolean;
-  isCritical: boolean;
-  canTap: boolean;
-  onTap: (r: number, c: number) => void;
+  ownerId: string;
+  color: string;
+  expiresAtMs: number;
 }
-
-const StaticGridCell = React.memo<GridCellProps>(
-  ({ r, c, ownerColor, turnColor, isLastMove, isCritical, canTap, onTap }) => (
-    <button
-      type="button"
-      onClick={() => onTap(r, c)}
-      disabled={!canTap}
-      aria-label={`Cell row ${r + 1} column ${c + 1}`}
-      className={`relative aspect-square rounded-[6px] transition-colors duration-150 ${
-        canTap ? 'cursor-pointer hover:bg-slate-800/70 active:scale-95' : 'cursor-default'
-      }`}
-      style={{
-        backgroundColor: ownerColor ? `${ownerColor}18` : '#111620',
-        border:
-          isLastMove && ownerColor
-            ? `1.5px solid ${ownerColor}AA`
-            : isCritical && ownerColor
-              ? `1px solid ${ownerColor}66`
-              : `1px solid ${turnColor}22`,
-      }}
-    />
-  )
-);
 
 const ORTHO: Array<[number, number]> = [
   [-1, 0],
@@ -85,28 +59,43 @@ const ORTHO: Array<[number, number]> = [
   [0, 1],
 ];
 
+/**
+ * Full-canvas Chain Reaction renderer:
+ * - Zero DOM cell buttons (eliminates 54–96 React re-renders per tap/wave)
+ * - Direct pointerdown hit-testing (0ms mobile response, zero click delay)
+ * - Instant optimistic orb + tap ripple before Host round-trip finishes
+ * - DPR-capped offscreen sprite blitting (zero ctx.shadowBlur)
+ */
 export const ChainReactionBoard: React.FC<
   GameBoardProps<ChainReactionPublicView, ChainReactionAction>
 > = ({ view, myPlayerId, dispatch, events }) => {
-  const [boardRevision, setBoardRevision] = useState(0);
   const [isAnimating, setIsAnimating] = useState(false);
 
-  const gridBoxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const sizeRef = useRef({ w: 300, h: 450, dpr: 1 });
 
-  // Animation timeline refs (zero setState calls inside requestAnimationFrame!)
+  // Live refs read directly inside rAF (zero setState calls per frame!)
+  const rowsRef = useRef(view.rows);
+  const colsRef = useRef(view.cols);
+  rowsRef.current = view.rows;
+  colsRef.current = view.cols;
+  const lastMoveRef = useRef(view.lastMove);
+  lastMoveRef.current = view.lastMove;
+  const turnColorRef = useRef('#22D3EE');
+
   const animatingRef = useRef(false);
   const activeGridRef = useRef<ChainCell[][]>(view.grid);
   const targetGridRef = useRef<ChainCell[][]>(view.grid);
+  const optimisticTapRef = useRef<OptimisticTap | null>(null);
   const waveQueueRef = useRef<ExplosionWave[]>([]);
   const waveIdxRef = useRef(0);
   const waveElapsedMsRef = useRef(0);
-  const waveStepMsRef = useRef(150);
+  const waveStepMsRef = useRef(110);
   const lastEventIdRef = useRef<string | null>(null);
   const lastTurnAlertRef = useRef<number>(-1);
 
-  // Pre-allocated fixed object pools (40 particles max -> zero GC churn!)
+  // Pre-allocated fixed object pools (zero GC churn during big cascades!)
   const particlePoolRef = useRef<BurstParticle[]>(
     Array.from({ length: MAX_POOL }, () => ({
       active: false,
@@ -116,8 +105,8 @@ export const ChainReactionBoard: React.FC<
       vy: 0,
       color: '#22D3EE',
       life: 0,
-      maxLife: 0.35,
-      size: 3,
+      maxLife: 0.28,
+      size: 2.8,
     }))
   );
   const particleCursorRef = useRef(0);
@@ -130,7 +119,7 @@ export const ChainReactionBoard: React.FC<
       y1: 0,
       color: '#22D3EE',
       t: 0,
-      dur: 0.14,
+      dur: 0.11,
     }))
   );
   const flightCursorRef = useRef(0);
@@ -141,7 +130,7 @@ export const ChainReactionBoard: React.FC<
       y: 0,
       color: '#22D3EE',
       t: 0,
-      dur: 0.24,
+      dur: 0.22,
       maxR: 32,
     }))
   );
@@ -157,14 +146,17 @@ export const ChainReactionBoard: React.FC<
   const activePlayer = view.currentTurnPlayerId
     ? playerMap.get(view.currentTurnPlayerId) || null
     : null;
+  const turnColor = activePlayer?.color || '#22D3EE';
+  turnColorRef.current = turnColor;
   const isMyTurn = view.currentTurnPlayerId === myPlayerId && !view.winnerId;
 
-  // Keep latest target grid synced cleanly when idle
+  // Keep latest target grid synced cleanly when idle (clears optimistic tap!)
   useEffect(() => {
     targetGridRef.current = view.grid;
     if (!animatingRef.current) {
       activeGridRef.current = view.grid;
     }
+    optimisticTapRef.current = null;
   }, [view.grid]);
 
   // Gentle haptic turn notification
@@ -173,7 +165,7 @@ export const ChainReactionBoard: React.FC<
       lastTurnAlertRef.current = view.moveNumber;
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         try {
-          navigator.vibrate(25);
+          navigator.vibrate(20);
         } catch {
           // ignore
         }
@@ -191,34 +183,51 @@ export const ChainReactionBoard: React.FC<
     const waves = payload?.waves || [];
     if (waves.length === 0) return;
 
+    optimisticTapRef.current = null;
     waveQueueRef.current = waves;
     waveIdxRef.current = 0;
     waveElapsedMsRef.current = 0;
-    waveStepMsRef.current = waves.length > 14 ? 95 : waves.length > 7 ? 128 : 165;
+    waveStepMsRef.current = waves.length > 14 ? 72 : waves.length > 6 ? 95 : 122;
     animatingRef.current = true;
     setIsAnimating(true);
   }, [events]);
 
-  // Single DPR-capped HiDPI Canvas 60 FPS render & cascade timeline loop
+  const spawnTapRing = useCallback((r: number, c: number, color: string) => {
+    const { w, h } = sizeRef.current;
+    const cellW = w / Math.max(1, colsRef.current);
+    const cellH = h / Math.max(1, rowsRef.current);
+    const rPool = ringPoolRef.current;
+    const ring = rPool[ringCursorRef.current];
+    ringCursorRef.current = (ringCursorRef.current + 1) % rPool.length;
+    ring.active = true;
+    ring.x = (c + 0.5) * cellW;
+    ring.y = (r + 0.5) * cellH;
+    ring.color = color;
+    ring.t = 0;
+    ring.dur = 0.2;
+    ring.maxR = Math.min(cellW, cellH) * 0.72;
+  }, []);
+
+  // Single DPR-capped HiDPI Canvas 60 FPS loop (draws grid + orbs + waves + particles)
   useEffect(() => {
-    const box = gridBoxRef.current;
+    const wrap = wrapRef.current;
     const canvas = canvasRef.current;
-    if (!box || !canvas) return;
+    if (!wrap || !canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const resize = () => {
-      const rect = box.getBoundingClientRect();
+      const rect = wrap.getBoundingClientRect();
       const w = Math.max(1, Math.round(rect.width));
       const h = Math.max(1, Math.round(rect.height));
-      const dpr = clamp(window.devicePixelRatio || 1, 1, 2);
+      const dpr = clamp(window.devicePixelRatio || 1, 1, 1.75);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       sizeRef.current = { w, h, dpr };
     };
     resize();
     const ro = new ResizeObserver(resize);
-    ro.observe(box);
+    ro.observe(wrap);
 
     const spawnBurst = (x: number, y: number, color: string, cellW: number) => {
       const rPool = ringPoolRef.current;
@@ -229,15 +238,15 @@ export const ChainReactionBoard: React.FC<
       ring.y = y;
       ring.color = color;
       ring.t = 0;
-      ring.dur = 0.25;
-      ring.maxR = cellW * 0.9;
+      ring.dur = 0.22;
+      ring.maxR = cellW * 0.92;
 
       const pPool = particlePoolRef.current;
       for (let i = 0; i < 4; i++) {
         const p = pPool[particleCursorRef.current];
         particleCursorRef.current = (particleCursorRef.current + 1) % pPool.length;
-        const a = (Math.PI * 2 * i) / 4 + Math.random() * 0.6;
-        const spd = 45 + Math.random() * 80;
+        const a = (Math.PI * 2 * i) / 4 + Math.random() * 0.5;
+        const spd = 48 + Math.random() * 78;
         p.active = true;
         p.x = x;
         p.y = y;
@@ -245,8 +254,8 @@ export const ChainReactionBoard: React.FC<
         p.vy = Math.sin(a) * spd;
         p.color = color;
         p.life = 0;
-        p.maxLife = 0.26 + Math.random() * 0.14;
-        p.size = 2.4 + Math.random() * 1.6;
+        p.maxLife = 0.22 + Math.random() * 0.1;
+        p.size = 2.2 + Math.random() * 1.4;
       }
     };
 
@@ -254,7 +263,7 @@ export const ChainReactionBoard: React.FC<
       const rows = activeGridRef.current.length;
       const cols = activeGridRef.current[0]?.length ?? 1;
       const fPool = flightPoolRef.current;
-      const dur = Math.max(0.08, (waveStepMsRef.current / 1000) * 0.9);
+      const dur = Math.max(0.065, (waveStepMsRef.current / 1000) * 0.9);
 
       for (const e of wave.exploding) {
         const x0 = (e.c + 0.5) * cellW;
@@ -293,6 +302,7 @@ export const ChainReactionBoard: React.FC<
       const cols = grid[0]?.length || 1;
       const cellW = w / cols;
       const cellH = h / rows;
+      const pad = 1.5;
 
       // Advance wave-by-wave cascade on the single rAF timeline
       if (animatingRef.current) {
@@ -310,49 +320,78 @@ export const ChainReactionBoard: React.FC<
             spawnWaveEffects(nextWave, cellW, cellH);
             activeGridRef.current = nextWave.grid;
           } else {
-            // Cascade finished cleanly!
             waveQueueRef.current = [];
             activeGridRef.current = targetGridRef.current;
             animatingRef.current = false;
             setIsAnimating(false);
-            setBoardRevision((r) => r + 1);
           }
         }
       }
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
+      // Expire stale optimistic tap safety guard (if rejected/dropped)
+      if (optimisticTapRef.current && now > optimisticTapRef.current.expiresAtMs) {
+        optimisticTapRef.current = null;
+      }
 
-      // 1) Draw all orbs using cached offscreen sprites (ZERO ctx.shadowBlur!)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#090C12';
+      ctx.fillRect(0, 0, w, h);
+
       const pMap = playerMapRef.current;
       const activeDrawGrid = activeGridRef.current;
+      const lastMv = lastMoveRef.current;
+      const tColor = turnColorRef.current;
+      const opt = optimisticTapRef.current;
+      const baseR = Math.min(cellW, cellH) * 0.21;
+
+      // 1) Draw all grid cells + glowing orbs in a single canvas pass
       for (let r = 0; r < rows; r++) {
         const row = activeDrawGrid[r];
         if (!row) continue;
+        const ry = r * cellH + pad;
+        const rh = Math.max(1, cellH - pad * 2);
+
         for (let c = 0; c < cols; c++) {
           const cell = row[c];
-          if (!cell.ownerId || cell.count <= 0) continue;
-          const owner = pMap.get(cell.ownerId);
-          if (!owner) continue;
+          const isOpt = opt !== null && opt.r === r && opt.c === c;
+          const drawCount = isOpt ? cell.count + 1 : cell.count;
+          const drawOwnerId = isOpt ? opt!.ownerId : cell.ownerId;
+          const owner = drawOwnerId ? pMap.get(drawOwnerId) : null;
+          const rx = c * cellW + pad;
+          const rw = Math.max(1, cellW - pad * 2);
+          const crit = getCriticalMass(rows, cols, r, c);
+          const isCritical = drawCount > 0 && drawCount === crit - 1;
+          const isLastMove = lastMv?.r === r && lastMv?.c === c;
+
+          // Cell background
+          ctx.fillStyle = owner ? `${owner.color}1C` : '#111620';
+          ctx.fillRect(rx, ry, rw, rh);
+
+          // Crisp cell border
+          ctx.strokeStyle =
+            isLastMove && owner
+              ? `${owner.color}BB`
+              : isCritical && owner
+                ? `${owner.color}88`
+                : `${tColor}2A`;
+          ctx.lineWidth = isLastMove || isOpt ? 1.6 : 1;
+          ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
+
+          if (!owner || drawCount <= 0) continue;
 
           const cx = (c + 0.5) * cellW;
           const cy = (r + 0.5) * cellH;
-          const crit = getCriticalMass(rows, cols, r, c);
-          const isCritical = cell.count === crit - 1;
-          const baseR = Math.min(cellW, cellH) * 0.21;
-
-          // Subtle wobble for critical cells; gentle rotation for multi-orb stacks
           const wobbleX = isCritical ? Math.sin(elapsed * 22 + r * 3 + c * 5) * 1.4 : 0;
           const wobbleY = isCritical ? Math.cos(elapsed * 26 + r * 7 + c * 2) * 1.2 : 0;
 
-          if (cell.count === 1) {
+          if (drawCount === 1) {
             drawCachedOrb(ctx, cx + wobbleX, cy + wobbleY, baseR * 1.05, owner.color, 20);
-          } else if (cell.count === 2) {
+          } else if (drawCount === 2) {
             const ang = elapsed * (isCritical ? 3.2 : 1.35) + r + c;
             const sep = baseR * 0.72;
             drawCachedOrb(ctx, cx + Math.cos(ang) * sep + wobbleX, cy + Math.sin(ang) * sep + wobbleY, baseR * 0.88, owner.color, 18);
             drawCachedOrb(ctx, cx - Math.cos(ang) * sep + wobbleX, cy - Math.sin(ang) * sep + wobbleY, baseR * 0.88, owner.color, 18);
-          } else if (cell.count === 3) {
+          } else if (drawCount === 3) {
             const ang = elapsed * (isCritical ? 3.6 : 1.55) + r * 1.3 + c;
             const sep = baseR * 0.82;
             for (let k = 0; k < 3; k++) {
@@ -379,10 +418,10 @@ export const ChainReactionBoard: React.FC<
           continue;
         }
         const u = ring.t / ring.dur;
-        ctx.globalAlpha = Math.max(0, (1 - u) * 0.75);
+        ctx.globalAlpha = Math.max(0, (1 - u) * 0.78);
         drawCachedHalo(ctx, ring.x, ring.y, Math.max(4, ring.maxR * u), ring.color);
         ctx.strokeStyle = ring.color;
-        ctx.lineWidth = Math.max(1, 3 * (1 - u));
+        ctx.lineWidth = Math.max(1, 2.6 * (1 - u));
         ctx.beginPath();
         ctx.arc(ring.x, ring.y, Math.max(2, ring.maxR * u), 0, Math.PI * 2);
         ctx.stroke();
@@ -414,10 +453,10 @@ export const ChainReactionBoard: React.FC<
         }
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.vx *= 0.92;
-        p.vy *= 0.92;
+        p.vx *= 0.91;
+        p.vy *= 0.91;
         ctx.globalAlpha = Math.max(0, 1 - p.life / p.maxLife);
-        drawCachedHalo(ctx, p.x, p.y, p.size * 2.2, p.color);
+        drawCachedHalo(ctx, p.x, p.y, p.size * 2.1, p.color);
       }
       ctx.globalAlpha = 1;
 
@@ -431,37 +470,51 @@ export const ChainReactionBoard: React.FC<
     };
   }, []);
 
-  const handleCellTap = useCallback(
-    (r: number, c: number) => {
-      if (!isMyTurn || animatingRef.current) return;
+  const handleCanvasPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (!isMyTurn || animatingRef.current || optimisticTapRef.current) return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const c = Math.floor((x / rect.width) * colsRef.current);
+      const r = Math.floor((y / rect.height) * rowsRef.current);
       const cell = view.grid[r]?.[c];
       if (!cell) return;
       if (cell.ownerId !== null && cell.ownerId !== myPlayerId) return;
+
+      const myColor = playerMapRef.current.get(myPlayerId)?.color ?? turnColorRef.current;
+      optimisticTapRef.current = {
+        r,
+        c,
+        ownerId: myPlayerId,
+        color: myColor,
+        expiresAtMs: performance.now() + 900,
+      };
+      spawnTapRing(r, c, myColor);
       dispatch({ type: 'PLACE_ORB', r, c });
     },
-    [isMyTurn, view.grid, myPlayerId, dispatch]
+    [isMyTurn, view.grid, myPlayerId, dispatch, spawnTapRing]
   );
 
-  const turnColor = activePlayer?.color || '#22D3EE';
-  void boardRevision;
-
   return (
-    <div className="flex flex-1 flex-col items-center justify-between gap-3 w-full max-w-lg mx-auto px-2 pb-3 select-none">
+    <div className="flex flex-1 min-h-0 flex-col items-center justify-between gap-2 w-full max-w-lg mx-auto px-2 pb-2 overflow-hidden select-none">
       {/* Turn indicator + Live orb counts */}
-      <div className="w-full space-y-2">
+      <div className="w-full shrink-0 space-y-1.5">
         <div
-          className="flex items-center justify-between rounded-2xl px-3.5 py-2.5 border transition-colors duration-200"
+          className="flex items-center justify-between rounded-2xl px-3.5 py-2 border transition-colors duration-150"
           style={{
             borderColor: `${turnColor}66`,
             backgroundColor: `${turnColor}14`,
           }}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <span
-              className="h-3 w-3 rounded-full shrink-0 animate-turn-pulse"
+              className="h-2.5 w-2.5 rounded-full shrink-0 animate-turn-pulse"
               style={{ backgroundColor: turnColor }}
             />
-            <span className="text-sm font-bold truncate" style={{ color: turnColor }}>
+            <span className="text-xs sm:text-sm font-bold truncate" style={{ color: turnColor }}>
               {isMyTurn
                 ? 'YOUR TURN'
                 : activePlayer
@@ -469,18 +522,18 @@ export const ChainReactionBoard: React.FC<
                   : 'Resolving...'}
             </span>
           </div>
-          <span className="text-[11px] font-medium text-slate-400 shrink-0">
+          <span className="text-[11px] font-medium text-slate-400 shrink-0 tabular-nums">
             Move #{view.moveNumber + 1}
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 justify-center">
+        <div className="flex flex-wrap gap-1 justify-center">
           {view.players.map((p) => {
             const active = p.id === view.currentTurnPlayerId;
             return (
               <div
                 key={p.id}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs border transition-colors ${
+                className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] border ${
                   p.eliminated
                     ? 'opacity-35 grayscale border-slate-800 bg-slate-900/40 line-through'
                     : active
@@ -489,67 +542,37 @@ export const ChainReactionBoard: React.FC<
                 }`}
                 style={active && !p.eliminated ? { borderColor: `${p.color}AA` } : undefined}
               >
-                <span
-                  className="h-2.5 w-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: p.color }}
-                />
-                <span className="max-w-[78px] truncate">{p.nickname}</span>
-                <span className="font-mono text-[11px] text-slate-300">{p.orbCount}</span>
+                <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                <span className="max-w-[70px] truncate">{p.nickname}</span>
+                <span className="font-mono text-[10px] text-slate-300">{p.orbCount}</span>
               </div>
             );
           })}
         </div>
       </div>
 
-      {/* Grid Board with Single HiDPI Canvas Dynamic Orb/Wave Overlay */}
-      <div
-        className="w-full rounded-2xl p-1.5 border transition-colors duration-200"
-        style={{
-          backgroundColor: '#090C12',
-          borderColor: `${turnColor}55`,
-        }}
-      >
-        <div ref={gridBoxRef} className="relative w-full">
-          <div
-            className="grid gap-[2px] w-full"
-            style={{ gridTemplateColumns: `repeat(${view.cols}, minmax(0, 1fr))` }}
-          >
-            {view.grid.map((row, r) =>
-              row.map((cell, c) => {
-                const owner = cell.ownerId ? playerMap.get(cell.ownerId) : null;
-                const crit = getCriticalMass(view.rows, view.cols, r, c);
-                const isCritical = cell.count > 0 && cell.count === crit - 1;
-                const isLastMove = view.lastMove?.r === r && view.lastMove?.c === c;
-                const canTap =
-                  isMyTurn &&
-                  !isAnimating &&
-                  (cell.ownerId === null || cell.ownerId === myPlayerId);
-
-                return (
-                  <StaticGridCell
-                    key={`${r},${c}`}
-                    r={r}
-                    c={c}
-                    ownerColor={owner?.color ?? null}
-                    turnColor={turnColor}
-                    isLastMove={isLastMove}
-                    isCritical={isCritical}
-                    canTap={canTap}
-                    onTap={handleCellTap}
-                  />
-                );
-              })
-            )}
-          </div>
+      {/* Full-Viewport Single-Canvas Board */}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <div
+          ref={wrapRef}
+          className="rounded-2xl overflow-hidden border"
+          style={{
+            borderColor: `${turnColor}55`,
+            backgroundColor: '#090C12',
+            width: `min(100cqw, calc(100cqh * ${view.cols} / ${view.rows}))`,
+            height: `min(100cqh, calc(100cqw * ${view.rows} / ${view.cols}))`,
+          }}
+        >
           <canvas
             ref={canvasRef}
-            className="pointer-events-none absolute inset-0 w-full h-full"
+            onPointerDown={handleCanvasPointerDown}
+            className={`block w-full h-full touch-none ${isMyTurn && !isAnimating ? 'cursor-pointer' : 'cursor-default'}`}
           />
         </div>
       </div>
 
       {/* Tiny Legend / Hint */}
-      <div className="flex items-center justify-between w-full px-1 text-[11px] text-slate-500">
+      <div className="flex items-center justify-between w-full shrink-0 px-1 text-[10px] text-slate-500">
         <span>Corners: 2 · Edges: 3 · Center: 4</span>
         <span>
           {isAnimating

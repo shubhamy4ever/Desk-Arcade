@@ -144,6 +144,22 @@ describe('Fan-Favourite Upgrades', () => {
     s = reduceShadowLive(s, { type: 'TICK_SIM', dtMs: 50 }, 'p1').state;
     expect(s.players[1].caught).toBe(false);
     expect(s.players[2].rescues).toBe(1);
+
+    // Test Vent teleport (Hider jumps from vent A1 to paired vent A2)
+    const va1 = s.vents[0];
+    const va2 = s.vents.find((v) => v.id === va1.pairId)!;
+    s = {
+      ...s,
+      players: s.players.map((p) => (p.id === 'p2' ? { ...p, x: va1.x, y: va1.y, ventCdMs: 0 } : p)),
+    };
+    s = reduceShadowLive(s, { type: 'ABILITY', kind: 'vent' }, 'p2').state;
+    expect(s.players[1].x).toBe(va2.x);
+    expect(s.players[1].y).toBe(va2.y);
+
+    // Test Auto Large Map for 5+ players
+    const big = createInitialShadowLiveState(makePlayers(6), { mapId: 'hostel', mapSize: 'auto' });
+    expect(big.arenaW).toBe(780);
+    expect(big.arenaH).toBe(560);
   });
 
   it('Custom lobby configs apply cleanly across fan-favourite games', () => {

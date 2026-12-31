@@ -1,9 +1,11 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
 export type ShadowLiveMapId = 'hostel' | 'office' | 'courtyard';
+export type ShadowLiveMapSize = 'auto' | 'compact' | 'large';
 
 export interface ShadowLiveConfig {
   mapId: ShadowLiveMapId;
+  mapSize: ShadowLiveMapSize;
   durationSec: 45 | 60 | 90;
   visionMode: 'narrow' | 'wide';
   abilitiesEnabled: boolean;
@@ -11,6 +13,7 @@ export interface ShadowLiveConfig {
 
 export const DEFAULT_SHADOW_LIVE_CONFIG: ShadowLiveConfig = {
   mapId: 'hostel',
+  mapSize: 'auto',
   durationSec: 60,
   visionMode: 'narrow',
   abilitiesEnabled: true,
@@ -24,6 +27,7 @@ export const RESCUE_DIST = 30;
 export const KEY_DIST = 26;
 export const PICKUP_DIST = 24;
 export const ESCAPE_DIST = 28;
+export const VENT_DIST = 36;
 
 export interface Rect {
   x: number;
@@ -34,6 +38,15 @@ export interface Rect {
 }
 
 export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface VentNode {
+  id: string;
+  pairId: string;
+  label: string;
+  color: string;
   x: number;
   y: number;
 }
@@ -88,6 +101,7 @@ export interface ShadowLivePlayer {
   cloakCdMs: number;
   smokeCdMs: number;
   decoyCdMs: number;
+  ventCdMs: number;
   radarCdMs: number;
   surgeMs: number;
   surgeCdMs: number;
@@ -122,7 +136,10 @@ export interface RadarPing {
 
 export interface ShadowLiveState {
   config: ShadowLiveConfig;
+  arenaW: number;
+  arenaH: number;
   obstacles: Rect[];
+  vents: VentNode[];
   players: ShadowLivePlayer[];
   smokes: SmokeCloud[];
   decoys: DecoyActor[];
@@ -162,6 +179,7 @@ export interface ShadowLivePublicPlayer {
   cloakCdMs: number;
   smokeCdMs: number;
   decoyCdMs: number;
+  ventCdMs: number;
   radarCdMs: number;
   surgeMs: number;
   surgeCdMs: number;
@@ -169,7 +187,10 @@ export interface ShadowLivePublicPlayer {
 
 export interface ShadowLivePublicView {
   config: ShadowLiveConfig;
+  arenaW: number;
+  arenaH: number;
   obstacles: Rect[];
+  vents: VentNode[];
   players: ShadowLivePublicPlayer[];
   smokes: SmokeCloud[];
   decoys: Array<{ id: string; x: number; y: number; color: string; emoji: string }>;
@@ -191,12 +212,11 @@ export interface ShadowLivePublicView {
 
 export type ShadowLiveAction =
   | { type: 'MOVE'; dx: number; dy: number }
-  | { type: 'ABILITY'; kind: 'dash' | 'smoke' | 'cloak' | 'decoy' | 'radar' | 'surge' }
+  | { type: 'ABILITY'; kind: 'dash' | 'smoke' | 'cloak' | 'decoy' | 'vent' | 'radar' | 'surge' }
   | { type: 'TICK_SIM'; dtMs?: number };
 
 const MAPS: Record<ShadowLiveMapId, Rect[]> = {
   hostel: [
-    // Outer corridor rooms & central pillar block
     { x: 110, y: 76, w: 120, h: 20, kind: 'wall' },
     { x: 110, y: 76, w: 20, h: 90, kind: 'wall' },
     { x: 370, y: 76, w: 120, h: 20, kind: 'wall' },
@@ -206,7 +226,6 @@ const MAPS: Record<ShadowLiveMapId, Rect[]> = {
     { x: 370, y: 344, w: 120, h: 20, kind: 'wall' },
     { x: 470, y: 274, w: 20, h: 90, kind: 'wall' },
     { x: 266, y: 184, w: 68, h: 72, kind: 'wall' },
-    // Dark bed/wardrobe cover shadows
     { x: 145, y: 112, w: 56, h: 42, kind: 'cover' },
     { x: 399, y: 112, w: 56, h: 42, kind: 'cover' },
     { x: 145, y: 286, w: 56, h: 42, kind: 'cover' },
@@ -215,7 +234,6 @@ const MAPS: Record<ShadowLiveMapId, Rect[]> = {
     { x: 266, y: 338, w: 68, h: 36, kind: 'cover' },
   ],
   office: [
-    // Cubicle clusters
     { x: 96, y: 92, w: 96, h: 18, kind: 'wall' },
     { x: 252, y: 92, w: 96, h: 18, kind: 'wall' },
     { x: 408, y: 92, w: 96, h: 18, kind: 'wall' },
@@ -225,7 +243,6 @@ const MAPS: Record<ShadowLiveMapId, Rect[]> = {
     { x: 150, y: 184, w: 22, h: 72, kind: 'wall' },
     { x: 428, y: 184, w: 22, h: 72, kind: 'wall' },
     { x: 260, y: 204, w: 80, h: 32, kind: 'wall' },
-    // Under-desk / conference shadow zones
     { x: 108, y: 114, w: 72, h: 40, kind: 'cover' },
     { x: 420, y: 114, w: 72, h: 40, kind: 'cover' },
     { x: 108, y: 286, w: 72, h: 40, kind: 'cover' },
@@ -234,13 +251,11 @@ const MAPS: Record<ShadowLiveMapId, Rect[]> = {
     { x: 274, y: 252, w: 52, h: 44, kind: 'cover' },
   ],
   courtyard: [
-    // Symmetrical pillars & central fountain
     { x: 255, y: 175, w: 90, h: 90, kind: 'wall' },
     { x: 120, y: 100, w: 36, h: 36, kind: 'wall' },
     { x: 444, y: 100, w: 36, h: 36, kind: 'wall' },
     { x: 120, y: 304, w: 36, h: 36, kind: 'wall' },
     { x: 444, y: 304, w: 36, h: 36, kind: 'wall' },
-    // Lush hedge hiding bushes
     { x: 64, y: 188, w: 66, h: 64, kind: 'cover' },
     { x: 470, y: 188, w: 66, h: 64, kind: 'cover' },
     { x: 204, y: 60, w: 68, h: 44, kind: 'cover' },
@@ -265,6 +280,27 @@ const MAP_KEY_SPOTS: Record<ShadowLiveMapId, Point[]> = {
     { x: 192, y: 220 },
     { x: 408, y: 220 },
     { x: 300, y: 132 },
+  ],
+};
+
+const MAP_VENTS: Record<ShadowLiveMapId, VentNode[]> = {
+  hostel: [
+    { id: 'va1', pairId: 'va2', label: 'A', color: '#22D3EE', x: 72, y: 132 },
+    { id: 'va2', pairId: 'va1', label: 'A', color: '#22D3EE', x: 528, y: 308 },
+    { id: 'vb1', pairId: 'vb2', label: 'B', color: '#FBBF24', x: 528, y: 132 },
+    { id: 'vb2', pairId: 'vb1', label: 'B', color: '#FBBF24', x: 72, y: 308 },
+  ],
+  office: [
+    { id: 'va1', pairId: 'va2', label: 'A', color: '#22D3EE', x: 64, y: 136 },
+    { id: 'va2', pairId: 'va1', label: 'A', color: '#22D3EE', x: 536, y: 304 },
+    { id: 'vb1', pairId: 'vb2', label: 'B', color: '#FBBF24', x: 536, y: 136 },
+    { id: 'vb2', pairId: 'vb1', label: 'B', color: '#FBBF24', x: 64, y: 304 },
+  ],
+  courtyard: [
+    { id: 'va1', pairId: 'va2', label: 'A', color: '#22D3EE', x: 64, y: 122 },
+    { id: 'va2', pairId: 'va1', label: 'A', color: '#22D3EE', x: 536, y: 318 },
+    { id: 'vb1', pairId: 'vb2', label: 'B', color: '#FBBF24', x: 536, y: 122 },
+    { id: 'vb2', pairId: 'vb1', label: 'B', color: '#FBBF24', x: 64, y: 318 },
   ],
 };
 
@@ -306,8 +342,15 @@ function insideRect(x: number, y: number, r: Rect): boolean {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
-function hitsWall(x: number, y: number, rad: number, obstacles: Rect[]): boolean {
-  if (x - rad < 8 || x + rad > ARENA_W - 8 || y - rad < 8 || y + rad > ARENA_H - 8) return true;
+function hitsWall(
+  x: number,
+  y: number,
+  rad: number,
+  obstacles: Rect[],
+  arenaW: number,
+  arenaH: number
+): boolean {
+  if (x - rad < 8 || x + rad > arenaW - 8 || y - rad < 8 || y + rad > arenaH - 8) return true;
   for (const r of obstacles) {
     if (r.kind !== 'wall') continue;
     const cx = clamp(x, r.x, r.x + r.w);
@@ -325,12 +368,14 @@ function moveWithSlide(
   dx: number,
   dy: number,
   rad: number,
-  obstacles: Rect[]
+  obstacles: Rect[],
+  arenaW: number,
+  arenaH: number
 ): { x: number; y: number } {
   let nx = x;
   let ny = y;
-  if (!hitsWall(x + dx, y, rad, obstacles)) nx = x + dx;
-  if (!hitsWall(nx, y + dy, rad, obstacles)) ny = y + dy;
+  if (!hitsWall(x + dx, y, rad, obstacles, arenaW, arenaH)) nx = x + dx;
+  if (!hitsWall(nx, y + dy, rad, obstacles, arenaW, arenaH)) ny = y + dy;
   return { x: nx, y: ny };
 }
 
@@ -369,7 +414,6 @@ function canSeekerSpot(
   if (target.caught || target.escaped) return true;
   if (target.cloakMs > 0) return false;
   const dist = Math.hypot(target.x - seeker.x, target.y - seeker.y);
-  // Stepping right next to a hiding hider reveals them!
   if (dist < 42) return true;
   if (isInSmoke(target.x, target.y, state.smokes)) return false;
   if (isInCover(target.x, target.y, state.obstacles) && dist > 68) return false;
@@ -389,6 +433,13 @@ function canSeekerSpot(
   return !lineBlockedByWall(seeker.x, seeker.y, target.x, target.y, state.obstacles);
 }
 
+export function findNearbyVent(x: number, y: number, vents: VentNode[]): VentNode | null {
+  for (const v of vents) {
+    if (Math.hypot(x - v.x, y - v.y) <= VENT_DIST) return v;
+  }
+  return null;
+}
+
 export function createInitialShadowLiveState(
   roomPlayers: RoomPlayer[],
   config: Partial<ShadowLiveConfig> = DEFAULT_SHADOW_LIVE_CONFIG
@@ -396,25 +447,47 @@ export function createInitialShadowLiveState(
   const safe: ShadowLiveConfig = {
     mapId:
       config?.mapId === 'office' || config?.mapId === 'courtyard' ? config.mapId : 'hostel',
+    mapSize:
+      config?.mapSize === 'compact' || config?.mapSize === 'large' ? config.mapSize : 'auto',
     durationSec:
       config?.durationSec === 45 || config?.durationSec === 90 ? config.durationSec : 60,
     visionMode: config?.visionMode === 'wide' ? 'wide' : 'narrow',
     abilitiesEnabled: config?.abilitiesEnabled !== false,
   };
-  const obstacles = MAPS[safe.mapId];
-  const list = roomPlayers.slice(0, 6);
+
+  const list = roomPlayers.slice(0, 8);
+  const useLarge = safe.mapSize === 'large' || (safe.mapSize === 'auto' && list.length >= 5);
+  const arenaW = useLarge ? 780 : ARENA_W;
+  const arenaH = useLarge ? 560 : ARENA_H;
+  const sx = arenaW / ARENA_W;
+  const sy = arenaH / ARENA_H;
+
+  const obstacles: Rect[] = MAPS[safe.mapId].map((r) => ({
+    ...r,
+    x: Math.round(r.x * sx),
+    y: Math.round(r.y * sy),
+    w: Math.round(r.w * sx),
+    h: Math.round(r.h * sy),
+  }));
+  const vents: VentNode[] = MAP_VENTS[safe.mapId].map((v) => ({
+    ...v,
+    x: Math.round(v.x * sx),
+    y: Math.round(v.y * sy),
+  }));
   const hiderSpawns = [
-    { x: 52, y: 52 },
-    { x: ARENA_W - 52, y: 52 },
-    { x: 52, y: ARENA_H - 52 },
-    { x: ARENA_W - 52, y: ARENA_H - 52 },
-    { x: 185, y: 40 },
+    { x: 52 * sx, y: 52 * sy },
+    { x: arenaW - 52 * sx, y: 52 * sy },
+    { x: 52 * sx, y: arenaH - 52 * sy },
+    { x: arenaW - 52 * sx, y: arenaH - 52 * sy },
+    { x: 185 * sx, y: 40 * sy },
+    { x: 415 * sx, y: 40 * sy },
+    { x: 46 * sx, y: arenaH / 2 },
   ];
 
   const players: ShadowLivePlayer[] = list.map((rp, i) => {
     const isSeeker = i === 0;
     const sp = isSeeker
-      ? { x: ARENA_W / 2, y: ARENA_H - 42 }
+      ? { x: arenaW / 2, y: arenaH - 42 * sy }
       : hiderSpawns[(i - 1) % hiderSpawns.length];
     return {
       id: rp.playerId,
@@ -422,8 +495,8 @@ export function createInitialShadowLiveState(
       color: rp.color,
       emoji: rp.emoji,
       role: isSeeker ? 'seeker' : 'hider',
-      x: sp.x,
-      y: sp.y,
+      x: Math.round(sp.x),
+      y: Math.round(sp.y),
       angle: isSeeker ? -Math.PI / 2 : 0,
       vx: 0,
       vy: 0,
@@ -440,6 +513,7 @@ export function createInitialShadowLiveState(
       cloakCdMs: 0,
       smokeCdMs: 0,
       decoyCdMs: 0,
+      ventCdMs: 0,
       radarCdMs: 0,
       surgeMs: 0,
       surgeCdMs: 0,
@@ -449,28 +523,34 @@ export function createInitialShadowLiveState(
 
   const keys: EscapeKeyItem[] = MAP_KEY_SPOTS[safe.mapId].map((pt, idx) => ({
     id: `key_${idx}`,
-    x: pt.x,
-    y: pt.y,
+    x: Math.round(pt.x * sx),
+    y: Math.round(pt.y * sy),
     collected: false,
   }));
 
   return {
     config: safe,
+    arenaW,
+    arenaH,
     obstacles,
+    vents,
     players,
     smokes: [],
     decoys: [],
     keys,
-    escapeGate: { ...MAP_GATE[safe.mapId] },
+    escapeGate: {
+      x: Math.round(MAP_GATE[safe.mapId].x * sx),
+      y: Math.round(MAP_GATE[safe.mapId].y * sy),
+    },
     escapeOpen: false,
     pickups: [],
-    nextPickupInMs: 6500,
+    nextPickupInMs: 12000,
     ripples: [],
     radarPing: null,
     timeLeftMs: safe.durationSec * 1000,
     elapsedMs: 0,
     winnerId: null,
-    lastBanner: 'Hiders: grab 3 Golden Keys to unlock the Escape Gate or survive!',
+    lastBanner: 'Hiders: grab 3 Golden Keys, use Vents (A↔B), and escape!',
     seq: 0,
   };
 }
@@ -495,6 +575,7 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     const cloakCdMs = Math.max(0, p.cloakCdMs - dt);
     const smokeCdMs = Math.max(0, p.smokeCdMs - dt);
     const decoyCdMs = Math.max(0, p.decoyCdMs - dt);
+    const ventCdMs = Math.max(0, p.ventCdMs - dt);
     const radarCdMs = Math.max(0, p.radarCdMs - dt);
     const surgeMs = Math.max(0, p.surgeMs - dt);
     const surgeCdMs = Math.max(0, p.surgeCdMs - dt);
@@ -511,13 +592,14 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
         cloakCdMs,
         smokeCdMs,
         decoyCdMs,
+        ventCdMs,
         radarCdMs,
         surgeMs,
         surgeCdMs,
       };
     }
 
-    const baseSpeed = p.role === 'seeker' ? 150 : 140;
+    const baseSpeed = p.role === 'seeker' ? 152 : 142;
     const speedMult = (dashMs > 0 ? 1.9 : 1) * (speedMs > 0 ? 1.4 : 1);
     const speed = baseSpeed * speedMult;
     const pos = moveWithSlide(
@@ -526,12 +608,13 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
       p.vx * speed * dtSec,
       p.vy * speed * dtSec,
       PLAYER_R,
-      state.obstacles
+      state.obstacles,
+      state.arenaW,
+      state.arenaH
     );
     const moveMag = Math.hypot(p.vx, p.vy);
     const moving = moveMag > 0.1;
 
-    // Emit faint acoustic footstep ripples when un-cloaked Hiders sprint loudly outside cover!
     let lastRippleMs = p.lastRippleMs;
     if (
       p.role === 'hider' &&
@@ -542,7 +625,7 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     ) {
       lastRippleMs = elapsedMs;
       ripples = [
-        ...ripples.slice(-9),
+        ...ripples.slice(-8),
         { id: `rp_${seq}_${p.id}`, x: pos.x, y: pos.y, ttlMs: 850, maxTtlMs: 850 },
       ];
     }
@@ -561,6 +644,7 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
       cloakCdMs,
       smokeCdMs,
       decoyCdMs,
+      ventCdMs,
       radarCdMs,
       surgeMs,
       surgeCdMs,
@@ -569,12 +653,10 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     };
   });
 
-  // Update smokes
   const smokes = state.smokes
     .map((s) => ({ ...s, ttlMs: s.ttlMs - dt }))
     .filter((s) => s.ttlMs > 0);
 
-  // Update moving decoys (bounce off walls!)
   const decoys = state.decoys
     .map((d) => {
       const ttlMs = d.ttlMs - dt;
@@ -582,11 +664,11 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
       let vy = d.vy;
       let nx = d.x + vx * dtSec;
       let ny = d.y + vy * dtSec;
-      if (hitsWall(nx, d.y, 11, state.obstacles)) {
+      if (hitsWall(nx, d.y, 11, state.obstacles, state.arenaW, state.arenaH)) {
         vx = -vx;
         nx = d.x;
       }
-      if (hitsWall(d.x, ny, 11, state.obstacles)) {
+      if (hitsWall(d.x, ny, 11, state.obstacles, state.arenaW, state.arenaH)) {
         vy = -vy;
         ny = d.y;
       }
@@ -599,57 +681,57 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
       ? { ...state.radarPing, ttlMs: state.radarPing.ttlMs - dt }
       : null;
 
-  // Spawn power-ups periodically (max 2 active)
+  // Lower-frequency, uncluttered power-up spawns: max 1 active, every 19s
   let nextPickupInMs = state.nextPickupInMs - dt;
   let pickups = state.pickups
     .map((pk) => ({ ...pk, ttlMs: pk.ttlMs - dt }))
     .filter((pk) => pk.ttlMs > 0);
-  if (nextPickupInMs <= 0 && pickups.length < 2) {
-    nextPickupInMs = 11000;
+  if (nextPickupInMs <= 0 && pickups.length < 1) {
+    nextPickupInMs = 19000;
+    const sx = state.arenaW / ARENA_W;
+    const sy = state.arenaH / ARENA_H;
     const spots = MAP_PICKUP_SPOTS[state.config.mapId];
-    const open = spots.filter(
-      (s) => !pickups.some((pk) => Math.hypot(pk.x - s.x, pk.y - s.y) < 30)
-    );
-    if (open.length > 0) {
-      const pt = open[seq % open.length];
-      const kinds: PowerUpKind[] = ['speed', 'refresh', 'sensor'];
-      pickups = [
-        ...pickups,
-        { id: `pk_${seq}`, kind: kinds[(seq + pickups.length) % kinds.length], x: pt.x, y: pt.y, ttlMs: 14000 },
-      ];
-    }
+    const pt = spots[seq % spots.length];
+    const kinds: PowerUpKind[] = ['speed', 'refresh', 'sensor'];
+    pickups = [
+      {
+        id: `pk_${seq}`,
+        kind: kinds[seq % kinds.length],
+        x: Math.round(pt.x * sx),
+        y: Math.round(pt.y * sy),
+        ttlMs: 12000,
+      },
+    ];
   }
 
-  // Collect Power-Ups
   pickups = pickups.filter((pk) => {
     for (const p of players) {
       if (p.caught || p.escaped) continue;
       if (Math.hypot(p.x - pk.x, p.y - pk.y) <= PICKUP_DIST) {
         if (pk.kind === 'speed') {
           p.speedMs = Math.max(p.speedMs, 4800);
-          lastBanner = `⚡ ${p.nickname} grabbed Speed Boost!`;
+          lastBanner = `⚡ ${p.nickname} got Speed Boost!`;
         } else if (pk.kind === 'refresh') {
           p.dashCdMs = 0;
           p.cloakCdMs = 0;
           p.smokeCdMs = 0;
           p.decoyCdMs = 0;
+          p.ventCdMs = 0;
           p.radarCdMs = 0;
           p.surgeCdMs = 0;
-          lastBanner = `🔄 ${p.nickname} refreshed all abilities!`;
-        } else {
-          if (p.role === 'seeker') {
-            const target = players
-              .filter((h) => h.role === 'hider' && !h.caught && !h.escaped && h.cloakMs <= 0)
-              .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
-            if (target) {
-              radarPing = { x: target.x, y: target.y, ttlMs: 2800 };
-              lastBanner = `📡 ${p.nickname} snagged a Sensor Ping!`;
-            }
-          } else {
-            p.cloakMs = Math.max(p.cloakMs, 2000);
-            p.score += 15;
-            lastBanner = `✨ ${p.nickname} gained Mini-Cloak (+15)!`;
+          lastBanner = `🔄 ${p.nickname} reset all cooldowns!`;
+        } else if (p.role === 'seeker') {
+          const target = players
+            .filter((h) => h.role === 'hider' && !h.caught && !h.escaped && h.cloakMs <= 0)
+            .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+          if (target) {
+            radarPing = { x: target.x, y: target.y, ttlMs: 2800 };
+            lastBanner = `📡 ${p.nickname} snagged a Ping!`;
           }
+        } else {
+          p.cloakMs = Math.max(p.cloakMs, 2000);
+          p.score += 15;
+          lastBanner = `✨ ${p.nickname} got Mini-Cloak (+15)!`;
         }
         return false;
       }
@@ -657,7 +739,7 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     return true;
   });
 
-  // Collect Golden Escape Keys (Hiders only!)
+  // Collect Golden Escape Keys (Hiders only)
   let escapeOpen = state.escapeOpen;
   const keys = state.keys.map((k) => {
     if (k.collected) return k;
@@ -705,7 +787,7 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     }
   }
 
-  // Catch check (Seeker tags any un-cloaked Hider within CATCH_DIST)
+  // Catch check
   const seeker = players.find((p) => p.role === 'seeker');
   if (seeker && elapsedMs > 1800) {
     for (const h of players) {
@@ -719,7 +801,6 @@ function stepLive(state: ShadowLiveState, dtMs: number): ShadowLiveState {
     }
   }
 
-  // Win check
   const activeHiders = players.filter((p) => p.role === 'hider' && !p.caught && !p.escaped);
   const escapedHiders = players.filter((p) => p.role === 'hider' && p.escaped);
   let winnerId: string | null = null;
@@ -784,16 +865,43 @@ export function reduceShadowLive(
     return { state: { ...state, players, seq: state.seq + 1 } };
   }
 
-  if (!state.config.abilitiesEnabled) {
-    return { state, error: 'Abilities disabled in lobby.' };
-  }
-
   const players = state.players.map((p) => ({ ...p }));
   const me = players[idx];
   let smokes = state.smokes;
   let decoys = state.decoys;
+  let ripples = state.ripples;
   let radarPing = state.radarPing;
   let lastBanner = state.lastBanner;
+
+  // Vents always work for Hiders (even if skills are off!)
+  if (action.kind === 'vent' && me.role === 'hider' && me.ventCdMs <= 0) {
+    const near = findNearbyVent(me.x, me.y, state.vents);
+    const dest = near ? state.vents.find((v) => v.id === near.pairId) : null;
+    if (near && dest) {
+      ripples = [
+        ...ripples.slice(-8),
+        { id: `rv_${state.seq}_1`, x: near.x, y: near.y, ttlMs: 850, maxTtlMs: 850 },
+        { id: `rv_${state.seq}_2`, x: dest.x, y: dest.y, ttlMs: 850, maxTtlMs: 850 },
+      ];
+      me.x = dest.x;
+      me.y = dest.y;
+      me.ventCdMs = 6000;
+      return {
+        state: {
+          ...state,
+          players,
+          ripples,
+          lastBanner: `🌀 Someone slipped through Vent ${near.label}!`,
+          seq: state.seq + 1,
+        },
+      };
+    }
+    return { state };
+  }
+
+  if (!state.config.abilitiesEnabled) {
+    return { state, error: 'Abilities disabled in lobby.' };
+  }
 
   if (action.kind === 'dash' && me.dashCdMs <= 0) {
     me.dashMs = 680;
@@ -886,15 +994,18 @@ export function getShadowLiveBotAction(
     if (target && state.config.abilitiesEnabled && bot.dashCdMs <= 0 && Math.hypot(target.x - bot.x, target.y - bot.y) < 135) {
       return { type: 'ABILITY', kind: 'dash' };
     }
-    const tx = target ? target.x : ARENA_W / 2 + Math.cos(state.elapsedMs * 0.0011) * 190;
-    const ty = target ? target.y : ARENA_H / 2 + Math.sin(state.elapsedMs * 0.0014) * 140;
+    const tx = target ? target.x : state.arenaW / 2 + Math.cos(state.elapsedMs * 0.0011) * (state.arenaW * 0.31);
+    const ty = target ? target.y : state.arenaH / 2 + Math.sin(state.elapsedMs * 0.0014) * (state.arenaH * 0.31);
     const ang = Math.atan2(ty - bot.y, tx - bot.x) + (Math.random() - 0.5) * noise;
     return { type: 'MOVE', dx: Math.cos(ang), dy: Math.sin(ang) };
   }
 
-  // Hider bot: flee Seeker, rescue allies, sprint for Keys & Escape Gate!
   if (!seeker) return { type: 'TICK_SIM', dtMs: 50 };
   const dist = Math.hypot(bot.x - seeker.x, bot.y - seeker.y);
+  // Escape via vent if Seeker is close!
+  if (dist < 115 && bot.ventCdMs <= 0 && findNearbyVent(bot.x, bot.y, state.vents)) {
+    return { type: 'ABILITY', kind: 'vent' };
+  }
   if (state.config.abilitiesEnabled && dist < 125) {
     if (bot.cloakCdMs <= 0) return { type: 'ABILITY', kind: 'cloak' };
     if (bot.smokeCdMs <= 0) return { type: 'ABILITY', kind: 'smoke' };
@@ -908,7 +1019,6 @@ export function getShadowLiveBotAction(
     const a = Math.atan2(state.escapeGate.y - bot.y, state.escapeGate.x - bot.x);
     return { type: 'MOVE', dx: Math.cos(a), dy: Math.sin(a) };
   }
-  // Try rescuing a safe trapped ally
   const trapped = state.players.find(
     (p) => p.role === 'hider' && p.caught && Math.hypot(p.x - seeker.x, p.y - seeker.y) > 120
   );
@@ -916,13 +1026,11 @@ export function getShadowLiveBotAction(
     const a = Math.atan2(trapped.y - bot.y, trapped.x - bot.x);
     return { type: 'MOVE', dx: Math.cos(a), dy: Math.sin(a) };
   }
-  // Grab uncollected key
   const key = state.keys.find((k) => !k.collected);
   if (key) {
     const a = Math.atan2(key.y - bot.y, key.x - bot.x);
     return { type: 'MOVE', dx: Math.cos(a) * 0.78, dy: Math.sin(a) * 0.78 };
   }
-  // Sneak near cover
   const cover = state.obstacles.find((r) => r.kind === 'cover');
   if (cover) {
     const cx = cover.x + cover.w / 2;
@@ -946,10 +1054,12 @@ export function projectShadowLive(state: ShadowLiveState, playerId: string): Sha
 
   return {
     config: state.config,
+    arenaW: state.arenaW,
+    arenaH: state.arenaH,
     obstacles: state.obstacles,
+    vents: state.vents,
     myRole: me?.role ?? 'hider',
     players: state.players.map((p) => {
-      // SECURITY: Never send hidden hider coords to Seeker outside flashlight cone!
       const canSee =
         Boolean(state.winnerId) ||
         !isSeeker ||
@@ -980,6 +1090,7 @@ export function projectShadowLive(state: ShadowLiveState, playerId: string): Sha
         cloakCdMs: p.cloakCdMs,
         smokeCdMs: p.smokeCdMs,
         decoyCdMs: p.decoyCdMs,
+        ventCdMs: p.ventCdMs,
         radarCdMs: p.radarCdMs,
         surgeMs: p.surgeMs,
         surgeCdMs: p.surgeCdMs,

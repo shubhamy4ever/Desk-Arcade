@@ -3,17 +3,17 @@ import { playSfx } from '../../audio/sfxEngine';
 import { ArcadeCanvas } from '../../engines/fx';
 import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
-  ARENA_H,
-  ARENA_W,
   DEFAULT_SHADOW_LIVE_CONFIG,
   PLAYER_R,
   createInitialShadowLiveState,
+  findNearbyVent,
   getShadowLiveBotAction,
   projectShadowLive,
   reduceShadowLive,
   type ShadowLiveAction,
   type ShadowLiveConfig,
   type ShadowLiveMapId,
+  type ShadowLiveMapSize,
   type ShadowLivePublicView,
   type ShadowLiveState,
 } from './logic';
@@ -40,6 +40,26 @@ const ShadowLiveSettings: React.FC<GameSettingsProps<ShadowLiveConfig>> = ({
             }`}
           >
             {m}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300 font-semibold">Map Size</span>
+      <div className="flex gap-1">
+        {(['auto', 'compact', 'large'] as ShadowLiveMapSize[]).map((sz) => (
+          <button
+            key={sz}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, mapSize: sz })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              config.mapSize === sz
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sz === 'auto' ? 'Auto (5+ Big)' : sz}
           </button>
         ))}
       </div>
@@ -111,24 +131,38 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
   const viewRef = useRef(view);
   viewRef.current = view;
   const posLerpRef = useRef(new Map<string, { x: number; y: number }>());
-  const stickOriginRef = useRef<{ x: number; y: number } | null>(null);
+  // Independent pointer tracking so left thumb moves while right thumb triggers skills/dash!
+  const canvasPointerIdRef = useRef<number | null>(null);
+  const canvasOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const padPointerIdRef = useRef<number | null>(null);
+  const padOriginRef = useRef<{ x: number; y: number } | null>(null);
   const stickRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const keysRef = useRef<Set<string>>(new Set());
   const knobRef = useRef<HTMLDivElement | null>(null);
-  const thumbPadOriginRef = useRef<{ x: number; y: number } | null>(null);
   const [bannerPulse, setBannerPulse] = useState(0);
   const lastBannerRef = useRef(view.lastBanner);
 
   const me = view.players.find((p) => p.id === myPlayerId);
   const isSeeker = view.myRole === 'seeker';
+  const nearVent =
+    !isSeeker && me && !me.caught && !me.escaped && me.x !== null && me.y !== null
+      ? findNearbyVent(me.x, me.y, view.vents)
+      : null;
 
   useEffect(() => {
     if (view.lastBanner !== lastBannerRef.current) {
       lastBannerRef.current = view.lastBanner;
       setBannerPulse((v) => v + 1);
       if (view.lastBanner.includes('caught')) playSfx('buzzer');
-      else if (view.lastBanner.includes('Key') || view.lastBanner.includes('ESCAPED') || view.lastBanner.includes('rescued')) playSfx('score');
-      else if (view.lastBanner.includes('OPEN!')) playSfx('winFanfare');
+      else if (
+        view.lastBanner.includes('Key') ||
+        view.lastBanner.includes('ESCAPED') ||
+        view.lastBanner.includes('rescued')
+      ) {
+        playSfx('score');
+      } else if (view.lastBanner.includes('OPEN!')) {
+        playSfx('winFanfare');
+      }
     }
   }, [view.lastBanner]);
 
@@ -145,7 +179,7 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
-  // Send movement vector from WASD / Arrows / virtual thumbstick (20Hz)
+  // Keyboard + 20Hz move dispatch
   useEffect(() => {
     if (view.winnerId) return;
     const onDown = (e: KeyboardEvent) => {
@@ -158,6 +192,8 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
         dispatch({ type: 'ABILITY', kind: isSeeker ? 'radar' : 'smoke' });
       } else if (e.key.toLowerCase() === 'q') {
         dispatch({ type: 'ABILITY', kind: isSeeker ? 'surge' : 'cloak' });
+      } else if (e.key.toLowerCase() === 'v' && !isSeeker) {
+        dispatch({ type: 'ABILITY', kind: 'vent' });
       }
     };
     const onUp = (e: KeyboardEvent) => {
@@ -191,21 +227,23 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
     knobRef.current.style.transform = `translate3d(${dx * 32}px, ${dy * 32}px, 0)`;
   };
 
-  // Direct drag anywhere on map
+  // Multi-touch safe direct map drag
   const handleCanvasDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (canvasPointerIdRef.current !== null) return;
+    canvasPointerIdRef.current = e.pointerId;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // ignore
     }
-    stickOriginRef.current = { x: e.clientX, y: e.clientY };
+    canvasOriginRef.current = { x: e.clientX, y: e.clientY };
     stickRef.current = { dx: 0, dy: 0 };
   };
 
   const handleCanvasMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!stickOriginRef.current) return;
-    const dx = (e.clientX - stickOriginRef.current.x) / 40;
-    const dy = (e.clientY - stickOriginRef.current.y) / 40;
+    if (e.pointerId !== canvasPointerIdRef.current || !canvasOriginRef.current) return;
+    const dx = (e.clientX - canvasOriginRef.current.x) / 40;
+    const dy = (e.clientY - canvasOriginRef.current.y) / 40;
     const mag = Math.hypot(dx, dy);
     const nx = mag > 1 ? dx / mag : dx;
     const ny = mag > 1 ? dy / mag : dy;
@@ -213,23 +251,29 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
     updateKnob(nx, ny);
   };
 
-  const handleCanvasEnd = () => {
-    stickOriginRef.current = null;
-    stickRef.current = { dx: 0, dy: 0 };
-    updateKnob(0, 0);
+  const handleCanvasEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerId !== canvasPointerIdRef.current) return;
+    canvasPointerIdRef.current = null;
+    canvasOriginRef.current = null;
+    if (padPointerIdRef.current === null) {
+      stickRef.current = { dx: 0, dy: 0 };
+      updateKnob(0, 0);
+    }
   };
 
-  // Dedicated bottom virtual thumbstick (keeps finger off the map!)
+  // Multi-touch safe bottom virtual thumbstick (strictly bound to its own pointerId!)
   const handlePadDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (padPointerIdRef.current !== null) return;
+    padPointerIdRef.current = e.pointerId;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // ignore
     }
     const rect = e.currentTarget.getBoundingClientRect();
-    thumbPadOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    const dx = (e.clientX - thumbPadOriginRef.current.x) / 38;
-    const dy = (e.clientY - thumbPadOriginRef.current.y) / 38;
+    padOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const dx = (e.clientX - padOriginRef.current.x) / 38;
+    const dy = (e.clientY - padOriginRef.current.y) / 38;
     const mag = Math.hypot(dx, dy);
     const nx = mag > 1 ? dx / mag : dx;
     const ny = mag > 1 ? dy / mag : dy;
@@ -238,9 +282,9 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
   };
 
   const handlePadMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!thumbPadOriginRef.current) return;
-    const dx = (e.clientX - thumbPadOriginRef.current.x) / 38;
-    const dy = (e.clientY - thumbPadOriginRef.current.y) / 38;
+    if (e.pointerId !== padPointerIdRef.current || !padOriginRef.current) return;
+    const dx = (e.clientX - padOriginRef.current.x) / 38;
+    const dy = (e.clientY - padOriginRef.current.y) / 38;
     const mag = Math.hypot(dx, dy);
     const nx = mag > 1 ? dx / mag : dx;
     const ny = mag > 1 ? dy / mag : dy;
@@ -248,26 +292,37 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
     updateKnob(nx, ny);
   };
 
-  const handlePadEnd = () => {
-    thumbPadOriginRef.current = null;
+  const handlePadEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerId !== padPointerIdRef.current) return;
+    padPointerIdRef.current = null;
+    padOriginRef.current = null;
     stickRef.current = { dx: 0, dy: 0 };
     updateKnob(0, 0);
   };
+
+  const fireAbility = (kind: 'dash' | 'smoke' | 'cloak' | 'decoy' | 'vent' | 'radar' | 'surge') => {
+    playSfx(kind === 'radar' ? 'countdown' : kind === 'smoke' ? 'hit' : 'tap');
+    dispatch({ type: 'ABILITY', kind });
+  };
+
+  // Fires on pointerdown so tapping skills/dash while dragging the joystick ALWAYS registers instantly!
+  const abilityPointer =
+    (kind: 'dash' | 'smoke' | 'cloak' | 'decoy' | 'vent' | 'radar' | 'surge', disabled: boolean) =>
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (disabled) return;
+      fireAbility(kind);
+    };
 
   const secsLeft = Math.ceil(view.timeLeftMs / 1000);
   const aliveHiders = view.players.filter((p) => p.role === 'hider' && !p.caught && !p.escaped).length;
   const trappedCount = view.players.filter((p) => p.role === 'hider' && p.caught).length;
   const keysDone = view.keys.filter((k) => k.collected).length;
-
-  const fireAbility = (kind: 'dash' | 'smoke' | 'cloak' | 'decoy' | 'radar' | 'surge') => {
-    playSfx(kind === 'radar' ? 'countdown' : kind === 'smoke' ? 'hit' : 'tap');
-    dispatch({ type: 'ABILITY', kind });
-  };
-
   const cdLabel = (ms: number) => (ms > 0 ? `${Math.ceil(ms / 1000)}s` : 'RDY');
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-1.5 px-1.5 pb-1.5 w-full max-w-4xl mx-auto overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-1.5 px-1.5 pb-1.5 w-full max-w-5xl mx-auto overflow-hidden">
       {/* Compact Role / Timer / Keys / Alive HUD */}
       <div className="w-full rounded-2xl border border-white/[0.08] bg-[#242636] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold shrink-0">
         <span className={`shrink-0 ${isSeeker ? 'text-rose-300' : me?.escaped ? 'text-emerald-300' : me?.caught ? 'text-amber-300' : 'text-cyan-300'}`}>
@@ -293,12 +348,12 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
       {/* Live Full-Viewport 2D Top-Down Stealth Arena */}
       <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
         <ArcadeCanvas
-          logicalWidth={ARENA_W}
-          logicalHeight={ARENA_H}
+          logicalWidth={view.arenaW}
+          logicalHeight={view.arenaH}
           className="rounded-2xl border-2 border-white/[0.12] bg-[#0B101A]"
           style={{
-            width: `min(100cqw, calc(100cqh * ${ARENA_W} / ${ARENA_H}))`,
-            height: `min(100cqh, calc(100cqw * ${ARENA_H} / ${ARENA_W}))`,
+            width: `min(100cqw, calc(100cqh * ${view.arenaW} / ${view.arenaH}))`,
+            height: `min(100cqh, calc(100cqw * ${view.arenaH} / ${view.arenaW}))`,
           }}
           onPointerDown={handleCanvasDown}
           onPointerMove={handleCanvasMove}
@@ -331,7 +386,7 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
             ctx.lineWidth = 14;
             ctx.strokeRect(0, 0, width, height);
 
-            // Cover shadow zones (drawn under players)
+            // Cover shadow zones
             for (const r of v.obstacles) {
               if (r.kind !== 'cover') continue;
               ctx.fillStyle = v.config.mapId === 'courtyard' ? 'rgba(16,185,129,0.28)' : 'rgba(99,102,241,0.22)';
@@ -345,7 +400,33 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               ctx.setLineDash([]);
             }
 
-            // Escape Gate (top center) — locked amber vs unlocked pulsing emerald!
+            // Floor Vents (A ↔ A cyan, B ↔ B amber)
+            for (const vt of v.vents) {
+              ctx.save();
+              ctx.fillStyle = '#0F172A';
+              ctx.strokeStyle = vt.color;
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.roundRect(vt.x - 15, vt.y - 12, 30, 24, 6);
+              ctx.fill();
+              ctx.stroke();
+              // Vent grate slats
+              ctx.strokeStyle = `${vt.color}88`;
+              ctx.lineWidth = 1.5;
+              for (const sy of [-5, 0, 5]) {
+                ctx.beginPath();
+                ctx.moveTo(vt.x - 9, vt.y + sy);
+                ctx.lineTo(vt.x + 9, vt.y + sy);
+                ctx.stroke();
+              }
+              ctx.fillStyle = vt.color;
+              ctx.font = '900 8px ui-monospace, monospace';
+              ctx.textAlign = 'center';
+              ctx.fillText(`VENT ${vt.label}`, vt.x, vt.y + 22);
+              ctx.restore();
+            }
+
+            // Escape Gate (top center)
             const gate = v.escapeGate;
             const gatePulse = 0.5 + 0.5 * Math.sin(elapsed * 5);
             ctx.save();
@@ -366,7 +447,7 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
             ctx.fillText(v.escapeOpen ? '🚪' : '🔒', gate.x, gate.y + 1);
             ctx.restore();
 
-            // Acoustic footstep sound ripples (faint expanding rings)
+            // Acoustic footstep sound ripples
             for (const rp of v.ripples) {
               const frac = 1 - rp.ttlMs / rp.maxTtlMs;
               const rad = 8 + frac * 34;
@@ -392,7 +473,7 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               ctx.fill();
             }
 
-            // Solid walls / rooms / pillars
+            // Solid walls
             for (const r of v.obstacles) {
               if (r.kind !== 'wall') continue;
               ctx.fillStyle = '#1E293B';
@@ -404,29 +485,33 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               ctx.stroke();
             }
 
-            // Golden Escape Keys
+            // Golden Escape Keys (with subtle label)
             for (const k of v.keys) {
               if (k.collected) continue;
               const bob = Math.sin(elapsed * 4 + k.x * 0.05) * 3;
               ctx.save();
               ctx.fillStyle = 'rgba(250,204,21,0.22)';
               ctx.beginPath();
-              ctx.arc(k.x, k.y + bob, 16, 0, Math.PI * 2);
+              ctx.arc(k.x, k.y + bob, 15, 0, Math.PI * 2);
               ctx.fill();
               ctx.strokeStyle = '#FACC15';
               ctx.lineWidth = 1.8;
               ctx.stroke();
-              ctx.font = '15px serif';
+              ctx.font = '14px serif';
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
               ctx.fillText('🔑', k.x, k.y + bob + 1);
+              ctx.fillStyle = '#FDE047';
+              ctx.font = '900 8px ui-monospace, monospace';
+              ctx.fillText('KEY', k.x, k.y + bob + 23);
               ctx.restore();
             }
 
-            // Power-Up Pickups
+            // Rare clear Power-Up Pickup (max 1 active!)
             for (const pk of v.pickups) {
               const bob = Math.cos(elapsed * 4.5 + pk.y * 0.05) * 2.5;
               const col = pk.kind === 'speed' ? '#38BDF8' : pk.kind === 'refresh' ? '#A78BFA' : '#F472B6';
+              const tag = pk.kind === 'speed' ? 'SPEED' : pk.kind === 'refresh' ? 'RESET' : v.myRole === 'seeker' ? 'PING' : 'CLOAK';
               ctx.save();
               ctx.fillStyle = `${col}33`;
               ctx.beginPath();
@@ -439,6 +524,9 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
               ctx.fillText(pk.kind === 'speed' ? '⚡' : pk.kind === 'refresh' ? '🔄' : '📡', pk.x, pk.y + bob + 1);
+              ctx.fillStyle = col;
+              ctx.font = '900 8px ui-monospace, monospace';
+              ctx.fillText(tag, pk.x, pk.y + bob + 23);
               ctx.restore();
             }
 
@@ -467,7 +555,7 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               ctx.restore();
             }
 
-            // Smooth interpolated players
+            // Interpolated players
             const alpha = Math.min(1, dt * 16);
             for (const p of v.players) {
               if (p.x === null || p.y === null || p.escaped) continue;
@@ -478,8 +566,6 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
 
               ctx.save();
               ctx.globalAlpha = p.caught ? 0.85 : p.cloaked ? (p.id === myPlayerId ? 0.48 : 0) : p.inCover ? 0.72 : 1;
-
-              // Speed boost ring
               if (p.speedBoost) {
                 ctx.strokeStyle = '#38BDF8';
                 ctx.lineWidth = 2.5;
@@ -487,8 +573,6 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
                 ctx.arc(lx, ly, PLAYER_R + 5, 0, Math.PI * 2);
                 ctx.stroke();
               }
-
-              // Player disc
               ctx.fillStyle = p.role === 'seeker' ? '#F43F5E' : p.color;
               ctx.beginPath();
               ctx.arc(lx, ly, PLAYER_R, 0, Math.PI * 2);
@@ -497,7 +581,6 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               ctx.lineWidth = p.id === myPlayerId ? 3 : 2;
               ctx.stroke();
 
-              // Trapped cage ring (can be rescued by teammates!)
               if (p.caught) {
                 ctx.strokeStyle = '#FACC15';
                 ctx.lineWidth = 2.5;
@@ -513,7 +596,6 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               ctx.textBaseline = 'middle';
               ctx.fillText(p.caught ? '⛓' : p.role === 'seeker' ? '🔦' : p.emoji, lx, ly + 0.5);
 
-              // Subtle "YOU" beacon triangle above your own avatar
               if (p.id === myPlayerId) {
                 ctx.fillStyle = '#FFFFFF';
                 ctx.beginPath();
@@ -526,7 +608,7 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               ctx.restore();
             }
 
-            // Smoke clouds on top
+            // Smoke clouds
             for (const s of v.smokes) {
               const sg = ctx.createRadialGradient(s.x, s.y, 10, s.x, s.y, s.r);
               sg.addColorStop(0, 'rgba(203,213,225,0.88)');
@@ -540,26 +622,26 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
         />
       </div>
 
-      {/* Bottom Controls Deck: Abilities + Thumbstick + Dash */}
+      {/* Bottom Controls Deck — ALL buttons use onPointerDown for true simultaneous multi-touch! */}
       {!view.winnerId && (
         <div className="w-full shrink-0 space-y-1.5">
           {view.config.abilitiesEnabled && me && !me.caught && !me.escaped && (
-            <div className={`grid gap-1.5 w-full ${isSeeker ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            <div className={`grid gap-1.5 w-full ${isSeeker ? 'grid-cols-2' : 'grid-cols-4'}`}>
               {isSeeker ? (
                 <>
                   <button
                     type="button"
                     disabled={me.radarCdMs > 0}
-                    onClick={() => fireAbility('radar')}
-                    className="rounded-xl border border-cyan-400/60 bg-cyan-500/20 disabled:opacity-45 py-2 text-[11px] font-black text-cyan-100 cursor-pointer"
+                    onPointerDown={abilityPointer('radar', me.radarCdMs > 0)}
+                    className="rounded-xl border border-cyan-400/60 bg-cyan-500/20 disabled:opacity-45 py-2.5 text-[11px] font-black text-cyan-100 touch-none select-none cursor-pointer"
                   >
                     📡 Radar · {cdLabel(me.radarCdMs)}
                   </button>
                   <button
                     type="button"
                     disabled={me.surgeCdMs > 0}
-                    onClick={() => fireAbility('surge')}
-                    className="rounded-xl border border-rose-400/60 bg-rose-500/20 disabled:opacity-45 py-2 text-[11px] font-black text-rose-100 cursor-pointer"
+                    onPointerDown={abilityPointer('surge', me.surgeCdMs > 0)}
+                    className="rounded-xl border border-rose-400/60 bg-rose-500/20 disabled:opacity-45 py-2.5 text-[11px] font-black text-rose-100 touch-none select-none cursor-pointer"
                   >
                     🔦 Wide · {cdLabel(me.surgeCdMs)}
                   </button>
@@ -569,33 +651,45 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
                   <button
                     type="button"
                     disabled={me.smokeCdMs > 0}
-                    onClick={() => fireAbility('smoke')}
-                    className="rounded-xl border border-slate-400/60 bg-slate-600/30 disabled:opacity-45 py-2 text-[11px] font-black text-slate-100 cursor-pointer"
+                    onPointerDown={abilityPointer('smoke', me.smokeCdMs > 0)}
+                    className="rounded-xl border border-slate-400/60 bg-slate-600/30 disabled:opacity-45 py-2.5 text-[11px] font-black text-slate-100 touch-none select-none cursor-pointer"
                   >
-                    💨 Smoke · {cdLabel(me.smokeCdMs)}
+                    💨 {cdLabel(me.smokeCdMs)}
                   </button>
                   <button
                     type="button"
                     disabled={me.cloakCdMs > 0}
-                    onClick={() => fireAbility('cloak')}
-                    className="rounded-xl border border-violet-400/60 bg-violet-500/20 disabled:opacity-45 py-2 text-[11px] font-black text-violet-100 cursor-pointer"
+                    onPointerDown={abilityPointer('cloak', me.cloakCdMs > 0)}
+                    className="rounded-xl border border-violet-400/60 bg-violet-500/20 disabled:opacity-45 py-2.5 text-[11px] font-black text-violet-100 touch-none select-none cursor-pointer"
                   >
-                    👻 Cloak · {cdLabel(me.cloakCdMs)}
+                    👻 {cdLabel(me.cloakCdMs)}
                   </button>
                   <button
                     type="button"
                     disabled={me.decoyCdMs > 0}
-                    onClick={() => fireAbility('decoy')}
-                    className="rounded-xl border border-emerald-400/60 bg-emerald-500/20 disabled:opacity-45 py-2 text-[11px] font-black text-emerald-100 cursor-pointer"
+                    onPointerDown={abilityPointer('decoy', me.decoyCdMs > 0)}
+                    className="rounded-xl border border-emerald-400/60 bg-emerald-500/20 disabled:opacity-45 py-2.5 text-[11px] font-black text-emerald-100 touch-none select-none cursor-pointer"
                   >
-                    🎭 Decoy · {cdLabel(me.decoyCdMs)}
+                    🎭 {cdLabel(me.decoyCdMs)}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!nearVent || me.ventCdMs > 0}
+                    onPointerDown={abilityPointer('vent', !nearVent || me.ventCdMs > 0)}
+                    className={`rounded-xl border py-2.5 text-[11px] font-black touch-none select-none cursor-pointer disabled:opacity-40 ${
+                      nearVent && me.ventCdMs <= 0
+                        ? 'border-cyan-300 bg-cyan-500/35 text-cyan-100'
+                        : 'border-slate-700 bg-slate-800/70 text-slate-400'
+                    }`}
+                  >
+                    🌀 {nearVent && me.ventCdMs <= 0 ? `VENT ${nearVent.label}` : cdLabel(me.ventCdMs)}
                   </button>
                 </>
               )}
             </div>
           )}
 
-          {/* Ergonomic Thumbstick + Dash Row (prevents covering the map on phones!) */}
+          {/* Thumbstick + Info + Dash (simultaneous multi-touch!) */}
           <div className="flex items-center justify-between gap-3 px-2 pt-0.5">
             <div
               onPointerDown={handlePadDown}
@@ -624,7 +718,7 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
                     : view.lastBanner}
               </div>
               <div className="text-[10px] text-slate-500 hidden sm:block">
-                WASD / Arrows · E Skill · Q Skill · Space Dash
+                WASD · E Skill · Q Skill · V Vent · Space Dash
               </div>
             </div>
 
@@ -632,7 +726,7 @@ const ShadowLiveBoard: React.FC<GameBoardProps<ShadowLivePublicView, ShadowLiveA
               <button
                 type="button"
                 disabled={me.dashCdMs > 0}
-                onClick={() => fireAbility('dash')}
+                onPointerDown={abilityPointer('dash', me.dashCdMs > 0)}
                 className="h-24 w-24 rounded-full btn-3d-coral disabled:opacity-45 flex flex-col items-center justify-center text-xs font-black shrink-0 cursor-pointer touch-none select-none"
               >
                 <span className="text-xl leading-none">⚡</span>
@@ -657,18 +751,18 @@ export const shadowStalkLivePlugin: GamePlugin<
 > = {
   id: 'shadow-stalk-live',
   name: 'Shadow Stalk Live',
-  tagline: 'Real-time Hide & Seek with Keys, Escape Gate, Rescues, Ripples & Skills!',
+  tagline: 'Real-time Hide & Seek with Vents, Keys, Escape Gate, Rescues & Large Maps!',
   category: 'arcade',
   playStyle: 'silent',
   avgMinutes: 1,
   partyCupEligible: true,
   rulesSummary: [
-    'Use the thumbstick (or drag the map / WASD) to run & hide behind walls and dashed shadow cover.',
-    'Hiders grab 3 Golden Keys to unlock the Escape Gate at the top—or rescue trapped teammates!',
-    'Running fast outside cover emits acoustic ripples the Seeker can hear. Use Smoke, Cloak, Decoy & Power-Ups!',
+    'Use the left thumbstick while tapping skills/Dash with your right thumb simultaneously!',
+    'Hiders grab 3 Golden Keys to open the top Escape Gate, hop between linked Vents (A↔B), or rescue trapped allies.',
+    'Map auto-expands to Large for 5–8 players (or pick Compact / Large in lobby settings).',
   ],
   minPlayers: 2,
-  maxPlayers: 6,
+  maxPlayers: 8,
   icon: '🔦',
   accentColor: '#38BDF8',
   defaultConfig: DEFAULT_SHADOW_LIVE_CONFIG,

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { playSfx } from '../../audio/sfxEngine';
 import type { GameBoardProps, GamePlugin } from '../types';
 import {
   TANK_H,
@@ -10,6 +11,7 @@ import {
   tankGroundY,
   type PocketTanksAction,
   type PocketTanksState,
+  type TankShotRecord,
   type TankWeapon,
 } from './logic';
 
@@ -25,7 +27,12 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
   const [weapon, setWeapon] = useState<TankWeapon>('standard');
   const shellRef = useRef<SVGCircleElement | null>(null);
   const blastRef = useRef<SVGCircleElement | null>(null);
-  const lastSeqRef = useRef<number>(view.seq);
+  const dmgTextRef = useRef<SVGTextElement | null>(null);
+  const trailRef = useRef<SVGPolylineElement | null>(null);
+  const shotQueueRef = useRef<TankShotRecord[]>([]);
+  const playingShotRef = useRef(false);
+  const lastQueuedShotSeqRef = useRef<number>(view.shotSeq);
+  const rafRef = useRef<number>(0);
 
   // Auto-face opponent when switching turns
   useEffect(() => {
@@ -41,44 +48,85 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
     }
   }, [isMyTurn, myPlayerId, active, view.players]);
 
-  // Smooth 60fps shell flight & explosion burst animation
+  // Enqueue every shot so YOUR shot animation finishes BEFORE a Bot/opponent shot interrupts it!
   useEffect(() => {
-    const arc = view.lastArc;
-    if (!arc || arc.length < 2 || view.seq === lastSeqRef.current) return;
-    lastSeqRef.current = view.seq;
-    const duration = Math.min(900, Math.max(360, arc.length * 18));
-    const start = performance.now();
-    let rafId = 0;
+    const shot = view.lastShot;
+    if (!shot || shot.shotSeq <= lastQueuedShotSeqRef.current) return;
+    lastQueuedShotSeqRef.current = shot.shotSeq;
+    shotQueueRef.current.push(shot);
 
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      if (t < 0.8) {
-        const p = t / 0.8;
-        const idx = p * (arc.length - 1);
-        const i0 = Math.floor(idx);
-        const i1 = Math.min(arc.length - 1, i0 + 1);
-        const a = idx - i0;
-        const x = arc[i0].x + (arc[i1].x - arc[i0].x) * a;
-        const y = arc[i0].y + (arc[i1].y - arc[i0].y) * a;
-        shellRef.current?.setAttribute('cx', String(x));
-        shellRef.current?.setAttribute('cy', String(y));
-        shellRef.current?.setAttribute('opacity', '1');
-        blastRef.current?.setAttribute('opacity', '0');
-      } else {
-        const end = arc[arc.length - 1];
-        const bp = (t - 0.8) / 0.2;
-        shellRef.current?.setAttribute('opacity', '0');
-        blastRef.current?.setAttribute('cx', String(end.x));
-        blastRef.current?.setAttribute('cy', String(end.y));
-        blastRef.current?.setAttribute('r', String(6 + bp * 32));
-        blastRef.current?.setAttribute('opacity', String(1 - bp));
+    const playNext = () => {
+      const next = shotQueueRef.current.shift();
+      if (!next) {
+        playingShotRef.current = false;
+        return;
       }
-      if (t < 1) rafId = requestAnimationFrame(tick);
-      else blastRef.current?.setAttribute('opacity', '0');
+      playingShotRef.current = true;
+      const arc = next.arc;
+      trailRef.current?.setAttribute('points', arc.map((pt) => `${pt.x},${pt.y}`).join(' '));
+      trailRef.current?.setAttribute('stroke', next.shooterColor);
+      trailRef.current?.setAttribute('opacity', '0.55');
+      shellRef.current?.setAttribute('fill', next.shooterColor);
+
+      const flyMs = Math.min(720, Math.max(420, arc.length * 20));
+      const blastMs = 420;
+      const totalMs = flyMs + blastMs;
+      const start = performance.now();
+      let soundedImpact = false;
+
+      const tick = (now: number) => {
+        const elapsed = now - start;
+        if (elapsed < flyMs) {
+          const p = elapsed / flyMs;
+          const idx = p * (arc.length - 1);
+          const i0 = Math.floor(idx);
+          const i1 = Math.min(arc.length - 1, i0 + 1);
+          const a = idx - i0;
+          const x = arc[i0].x + (arc[i1].x - arc[i0].x) * a;
+          const y = arc[i0].y + (arc[i1].y - arc[i0].y) * a;
+          shellRef.current?.setAttribute('cx', String(x));
+          shellRef.current?.setAttribute('cy', String(y));
+          shellRef.current?.setAttribute('opacity', '1');
+          blastRef.current?.setAttribute('opacity', '0');
+          dmgTextRef.current?.setAttribute('opacity', '0');
+        } else {
+          if (!soundedImpact) {
+            soundedImpact = true;
+            playSfx(next.dmg > 0 ? 'explosion' : 'hit');
+          }
+          const end = arc[arc.length - 1];
+          const bp = Math.min(1, (elapsed - flyMs) / blastMs);
+          shellRef.current?.setAttribute('opacity', '0');
+          blastRef.current?.setAttribute('cx', String(end.x));
+          blastRef.current?.setAttribute('cy', String(end.y));
+          blastRef.current?.setAttribute('r', String(6 + bp * (next.weapon === 'nuke' ? 44 : 28)));
+          blastRef.current?.setAttribute('opacity', String(1 - bp));
+          if (dmgTextRef.current) {
+            dmgTextRef.current.setAttribute('x', String(end.x));
+            dmgTextRef.current.setAttribute('y', String(Math.max(18, end.y - 12 - bp * 22)));
+            dmgTextRef.current.setAttribute('opacity', String(1 - bp * 0.75));
+            dmgTextRef.current.textContent = next.dmg > 0 ? `-${next.dmg}!` : 'MISS';
+            dmgTextRef.current.setAttribute('fill', next.dmg > 0 ? '#FDE047' : '#CBD5E1');
+          }
+        }
+        if (elapsed < totalMs) {
+          rafRef.current = requestAnimationFrame(tick);
+        } else {
+          blastRef.current?.setAttribute('opacity', '0');
+          dmgTextRef.current?.setAttribute('opacity', '0');
+          trailRef.current?.setAttribute('opacity', '0.25');
+          playNext();
+        }
+      };
+      rafRef.current = requestAnimationFrame(tick);
     };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [view.seq, view.lastArc]);
+
+    if (!playingShotRef.current) playNext();
+  }, [view.lastShot]);
+
+  useEffect(() => () => {
+    cancelAnimationFrame(rafRef.current);
+  }, []);
 
   const step = TANK_W / (view.heights.length - 1);
   const polyPoints = [
@@ -96,8 +144,8 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
   const barrelRad = (angle * Math.PI) / 180;
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-2.5 w-full max-w-md mx-auto px-3 pb-4 overflow-y-auto">
-      <div className="glass-panel rounded-2xl px-3.5 py-2 w-full flex items-center justify-between text-xs">
+    <div className="flex flex-1 min-h-0 flex-col items-center justify-between gap-2 w-full max-w-2xl mx-auto px-2 pb-2 overflow-hidden">
+      <div className="glass-panel rounded-2xl px-3.5 py-2 w-full flex items-center justify-between text-xs shrink-0">
         <span className="font-bold truncate" style={{ color: active?.color || '#A3E635' }}>
           {view.lastBanner}
         </span>
@@ -106,7 +154,7 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
         </span>
       </div>
 
-      <div className="flex justify-between w-full gap-2">
+      <div className="flex justify-between w-full gap-2 shrink-0">
         {view.players.map((p) => (
           <div key={p.id} className="flex-1 glass-panel rounded-xl px-3 py-1.5 text-xs">
             <div className="flex justify-between font-bold">
@@ -120,8 +168,15 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
         ))}
       </div>
 
-      <div className="glass-panel rounded-2xl p-1.5 w-full">
-        <svg viewBox={`0 0 ${TANK_W} ${TANK_H}`} className="w-full rounded-xl bg-gradient-to-b from-[#0B1220] to-[#1E293B]">
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <div
+          className="glass-panel rounded-2xl p-1.5 flex items-center justify-center"
+          style={{
+            width: `min(100cqw, calc(100cqh * ${TANK_W} / ${TANK_H}))`,
+            height: `min(100cqh, calc(100cqw * ${TANK_H} / ${TANK_W}))`,
+          }}
+        >
+          <svg viewBox={`0 0 ${TANK_W} ${TANK_H}`} className="w-full h-full rounded-xl bg-gradient-to-b from-[#0B1220] to-[#1E293B]">
           {/* Subtle sky stars */}
           <circle cx="48" cy="24" r="1" fill="#FFF" opacity="0.4" />
           <circle cx="142" cy="18" r="1.2" fill="#FFF" opacity="0.35" />
@@ -131,17 +186,15 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
           {/* Destructible Hill */}
           <polygon points={polyPoints} fill="#365314" stroke="#84CC16" strokeWidth={1.6} />
 
-          {/* Previous shot faint trail */}
-          {view.lastArc.length > 1 && (
-            <polyline
-              points={view.lastArc.map((pt) => `${pt.x},${pt.y}`).join(' ')}
-              fill="none"
-              stroke="#FBBF24"
-              strokeWidth={1.5}
-              strokeDasharray="3 4"
-              opacity={0.3}
-            />
-          )}
+          {/* Queued active shot trail */}
+          <polyline
+            ref={trailRef}
+            fill="none"
+            stroke="#FBBF24"
+            strokeWidth={1.8}
+            strokeDasharray="3 4"
+            opacity={0}
+          />
 
           {/* LIVE Aim Preview Trail */}
           {aimPreview.map((pt, i) => (
@@ -155,9 +208,17 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
             />
           ))}
 
-          {/* Flying Shell & Blast */}
-          <circle ref={shellRef} r={4.5} fill="#FEF08A" opacity={0} />
+          {/* Flying Shell, Blast & Damage Popup */}
+          <circle ref={shellRef} r={5} fill="#FEF08A" stroke="#0B0E14" strokeWidth={1} opacity={0} />
           <circle ref={blastRef} r={10} fill="none" stroke="#FB7185" strokeWidth={4} opacity={0} />
+          <text
+            ref={dmgTextRef}
+            textAnchor="middle"
+            fontSize="13"
+            fontWeight="900"
+            fill="#FDE047"
+            opacity={0}
+          />
 
           {/* Tanks with Live Aim Barrel */}
           {view.players.map((p) => {
@@ -182,10 +243,11 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
             );
           })}
         </svg>
+        </div>
       </div>
 
       {isMyTurn && active && (
-        <div className="glass-panel rounded-2xl p-3 w-full space-y-2.5 text-xs">
+        <div className="glass-panel rounded-2xl p-2.5 w-full shrink-0 space-y-2 text-xs">
           {/* Move Tank Left/Right */}
           <div className="flex items-center justify-between gap-2">
             <button

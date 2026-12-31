@@ -31,12 +31,23 @@ export interface TankPlayer {
   movesLeft: number;
 }
 
+export interface TankShotRecord {
+  shotSeq: number;
+  shooterId: string;
+  shooterColor: string;
+  weapon: TankWeapon;
+  dmg: number;
+  arc: Array<{ x: number; y: number }>;
+}
+
 export interface PocketTanksState {
   heights: number[]; // ground height from bottom (0..140)
   players: TankPlayer[];
   currentTurnIndex: number;
   wind: number; // -2..2
   lastArc: Array<{ x: number; y: number }>;
+  lastShot: TankShotRecord | null;
+  shotSeq: number;
   lastBanner: string | null;
   winnerId: string | null;
   seq: number;
@@ -102,6 +113,8 @@ export function createInitialPocketTanksState(roomPlayers: RoomPlayer[]): Pocket
     currentTurnIndex: 0,
     wind: 0,
     lastArc: [],
+    lastShot: null,
+    shotSeq: 0,
     lastBanner: 'Aim with live trail, pick weapon & Fire!',
     winnerId: null,
     seq: 0,
@@ -242,6 +255,7 @@ export function reducePocketTanks(
 
   const winnerId = players[1 - pIdx].hp <= 0 ? active.id : null;
   players[1 - pIdx].movesLeft = 3;
+  const nextShotSeq = state.shotSeq + 1;
 
   return {
     state: {
@@ -251,6 +265,18 @@ export function reducePocketTanks(
       currentTurnIndex: winnerId ? pIdx : 1 - pIdx,
       wind: nextWind,
       lastArc,
+      lastShot:
+        lastArc.length > 1
+          ? {
+              shotSeq: nextShotSeq,
+              shooterId: active.id,
+              shooterColor: active.color,
+              weapon: action.weapon,
+              dmg: totalDmg,
+              arc: lastArc,
+            }
+          : null,
+      shotSeq: nextShotSeq,
       lastBanner:
         totalDmg > 0
           ? `💥 ${active.nickname} hit with ${weapon.label} for ${totalDmg} DMG!`
