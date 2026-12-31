@@ -82,11 +82,19 @@ describe('Batch 2 Accurate Rewrites (Games 8–14)', () => {
     expect(s.wrestlers[0].charging).toBe(false);
   });
 
-  it('14. Frogs handles water splash with 1.4s dunk penalty', () => {
-    let s = createInitialFrogsState(PLAYERS, () => 0.5);
-    const next = reduceFrogs(s, { type: 'JUMP', angle: 0.78, power: 0.2 }, 'p1').state;
-    // Whether pad or water, state stays valid
-    expect(next.seq).toBe(1);
+  it('14. Frogs is turn-based dartboard jump (static R1 -> moving R2+, bullseye +10)', () => {
+    let s = createInitialFrogsState(PLAYERS);
+    expect(s.round).toBe(1);
+    expect(s.targetSpeed).toBe(0); // Round 1 static
+    // Bullseye shot straight up from (160,258) to (160,104) => dist = 154
+    const exactPower = (154 - 55) / 185;
+    s = reduceFrogs(s, { type: 'JUMP', angle: -Math.PI / 2, power: exactPower }, 'p1').state;
+    expect(s.players[0].score).toBe(10);
+    expect(s.turnIndex).toBe(1);
+    // Player 2 jumps -> advances to Round 2 with MOVING target!
+    s = reduceFrogs(s, { type: 'JUMP', angle: -Math.PI / 2, power: 0.2 }, 'p2').state;
+    expect(s.round).toBe(2);
+    expect(s.targetSpeed).toBeGreaterThan(0);
   });
 });
 

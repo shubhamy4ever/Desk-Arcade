@@ -58,14 +58,14 @@ describe('Batch 1 Accurate Rewrites (Games 1–7)', () => {
     expect(s.players[1].score).toBe(3);
   });
 
-  it('5. Squares: Shoelace calibrated polygons strictly sum to ~100% with 3%–11% winning margin', () => {
+  it('5. Squares: Shoelace calibrated polygons strictly sum to ~100% with tight 1.2%–3.8% margin', () => {
     for (let i = 0; i < 10; i++) {
       const layout = makeCalibratedLayout(() => ((i * 37 + 13) % 100) / 100);
       const total = layout.polygons.reduce((acc, p) => acc + polygonArea(p), 0);
       expect(total).toBeCloseTo(160000, 0);
       const sorted = [...layout.areas].sort((a, b) => b - a);
-      expect(sorted[0] - sorted[1]).toBeGreaterThanOrEqual(2.9);
-      expect(sorted[0] - sorted[1]).toBeLessThanOrEqual(11.1);
+      expect(sorted[0] - sorted[1]).toBeGreaterThanOrEqual(1.1);
+      expect(sorted[0] - sorted[1]).toBeLessThanOrEqual(4.0);
     }
     let s = createInitialSquaresState(PLAYERS, { rounds: 5 }, () => 0.4);
     expect(projectSquaresArea(s, 'p1').layout.areas).toBeNull();

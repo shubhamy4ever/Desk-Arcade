@@ -3,6 +3,8 @@ import { playSfx } from '../../audio/sfxEngine';
 import { ArcadeCanvas, ParticleSystem } from '../../engines/fx';
 import type { GameBoardProps, GamePlugin } from '../types';
 import {
+  FROG_START_X,
+  FROG_START_Y,
   createInitialFrogsState,
   getFrogsBotAction,
   projectFrogs,
@@ -17,12 +19,13 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
   isHost,
   dispatch,
 }) => {
-  const aimAngleRef = useRef(0);
+  const aimAngleRef = useRef(-Math.PI / 2);
   const [holding, setHolding] = useState(false);
-  const holdStartRef = useRef<number>(0);
-  const particlesRef = useRef(new ParticleSystem(110, 10));
-  const lastSeqRef = useRef(0);
-  const me = view.players.find((p) => p.id === myPlayerId) || view.players[0];
+  const holdStartRef = useRef(0);
+  const particlesRef = useRef(new ParticleSystem(130, 12));
+  const lastJumpSeqRef = useRef(0);
+  const activePlayer = view.players[view.turnIndex];
+  const isMyTurn = activePlayer?.id === myPlayerId && !view.winnerId;
 
   useEffect(() => {
     if (!isHost || view.winnerId) return;
@@ -37,122 +40,181 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
   }, [isHost, view.winnerId, dispatch]);
 
   useEffect(() => {
-    if (view.seq !== lastSeqRef.current) {
-      lastSeqRef.current = view.seq;
-      if (view.lastSplash) {
-        playSfx('bounce');
-        particlesRef.current.spawnRipple(me?.x ?? 160, me?.y ?? 140, '#38BDF8', 56);
-      }
+    const lj = view.lastJump;
+    if (!lj || lj.seq === lastJumpSeqRef.current) return;
+    lastJumpSeqRef.current = lj.seq;
+    if (lj.pts === 0) {
+      playSfx('bounce');
+      particlesRef.current.spawnRipple(lj.x, lj.y, '#38BDF8', 58);
+      particlesRef.current.spawnText(lj.x, lj.y - 12, 'SPLASH 0', '#38BDF8', 0.95);
+    } else if (lj.pts >= 10) {
+      playSfx('winFanfare');
+      particlesRef.current.burstConfetti(lj.x, lj.y, 26);
+      particlesRef.current.spawnText(lj.x, lj.y - 14, '+10 BULLSEYE!', '#FACC15', 1.15);
+    } else {
+      playSfx('score');
+      particlesRef.current.burstSparks(lj.x, lj.y, '#4ADE80', 12, 120);
+      particlesRef.current.spawnText(lj.x, lj.y - 12, `+${lj.pts}`, '#FACC15', 1.05);
     }
-  }, [view.seq, view.lastSplash, me?.x, me?.y]);
+  }, [view.lastJump]);
 
   const startHold = () => {
-    if (view.winnerId) return;
+    if (!isMyTurn) return;
     setHolding(true);
     holdStartRef.current = performance.now();
   };
 
   const releaseLeap = () => {
-    if (!holding) return;
+    if (!holding || !isMyTurn) return;
     setHolding(false);
     const heldMs = performance.now() - holdStartRef.current;
-    const power = Math.max(0.3, Math.min(1, 0.3 + heldMs / 950));
-    playSfx('score');
+    const power = Math.max(0.15, Math.min(1, 0.15 + heldMs / 950));
     dispatch({ type: 'JUMP', angle: aimAngleRef.current, power });
   };
 
-  const secsLeft = Math.max(0, Math.ceil((view.timeLimitMs - view.simTimeMs) / 1000));
-  const dunked = Boolean(me && view.simTimeMs < me.dunkUntilMs);
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        startHold();
+      }
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        releaseLeap();
+      }
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  });
 
   return (
     <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="w-full flex items-center justify-between text-xs font-bold">
-        <span className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-emerald-200 font-mono">
-          ⏱ {secsLeft}s
-        </span>
-        <div className="flex gap-2">
-          {view.players.map((p) => (
-            <span key={p.id} className="font-mono font-bold" style={{ color: p.color }}>
-              {p.emoji}{p.score}
-            </span>
-          ))}
-        </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
+        {view.players.map((p, idx) => (
+          <div
+            key={p.id}
+            className={`rounded-xl border px-2 py-1 text-center ${idx === view.turnIndex && !view.winnerId ? 'bg-slate-800 scale-105' : 'bg-slate-900/70'
+              }`}
+            style={{ borderColor: idx === view.turnIndex ? p.color : 'rgba(51,65,85,0.7)' }}
+          >
+            <div className="text-[11px] font-bold truncate" style={{ color: p.color }}>
+              {p.emoji} {p.nickname}
+            </div>
+            <div className="text-xs font-mono font-black text-white">{p.score} pt</div>
+          </div>
+        ))}
       </div>
 
-      <div className="w-full text-center text-xs font-bold text-emerald-100 truncate">
-        {view.lastBanner}
+      <div className="w-full rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 flex items-center justify-between text-xs font-bold text-emerald-100">
+        <span className="truncate">{view.lastBanner}</span>
+        <span className="font-mono shrink-0 ml-2 text-amber-300">
+          R{view.round}/{view.maxRounds} {view.round === 1 ? 'STATIC' : 'MOVING'}
+        </span>
       </div>
 
       <ArcadeCanvas
         logicalWidth={320}
-        logicalHeight={280}
+        logicalHeight={284}
         className="w-full rounded-3xl border border-teal-500/40 bg-[#06323F]"
-        style={{ aspectRatio: '320 / 280' }}
+        style={{ aspectRatio: '320 / 284' }}
         onFrame={({ ctx, width, height, dt, elapsed }) => {
           if (!holding) {
-            aimAngleRef.current = (elapsed * 2.0) % (Math.PI * 2);
+            // Sweeps smoothly across the target fan (-145° to -35°)
+            aimAngleRef.current = -Math.PI / 2 + Math.sin(elapsed * 1.9) * 0.85;
           }
           const chargePower = holding
-            ? Math.max(0.3, Math.min(1, 0.3 + (performance.now() - holdStartRef.current) / 950))
-            : 0.65;
+            ? Math.max(0.15, Math.min(1, 0.15 + (performance.now() - holdStartRef.current) / 950))
+            : 0.58;
 
           ctx.clearRect(0, 0, width, height);
-          const bg = ctx.createRadialGradient(160, 140, 20, 160, 140, 180);
+          const bg = ctx.createRadialGradient(160, 120, 20, 160, 120, 195);
           bg.addColorStop(0, '#0E7490');
           bg.addColorStop(1, '#082F49');
           ctx.fillStyle = bg;
           ctx.fillRect(0, 0, width, height);
 
-          for (const pad of view.pads) {
-            ctx.fillStyle = '#16A34A';
+          // Concentric Frog Darts Target (1 / 3 / 5 / 10)
+          const rings: Array<[number, string, string]> = [
+            [78, '#10B981', '+1'],
+            [54, '#06B6D4', '+3'],
+            [32, '#EF4444', '+5'],
+            [14, '#FACC15', '+10'],
+          ];
+          for (const [r, col, lbl] of rings) {
+            ctx.fillStyle = col;
             ctx.beginPath();
-            ctx.arc(pad.x, pad.y, pad.r, 0.25, Math.PI * 2 - 0.25);
-            ctx.lineTo(pad.x, pad.y);
-            ctx.closePath();
+            ctx.arc(view.targetX, view.targetY, r, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = '#4ADE80';
-            ctx.lineWidth = 2;
+            ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+            ctx.lineWidth = 1.5;
             ctx.stroke();
-
-            if (pad.bug !== 'none') {
-              ctx.font = '18px serif';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText(
-                pad.bug === 'dragonfly' ? '✨' : '🪰',
-                pad.x + Math.sin(elapsed * 5 + pad.id) * 5,
-                pad.y - 4
-              );
-            }
-          }
-
-          if (me && !view.winnerId && !dunked) {
-            const dJump = 40 + chargePower * 105;
-            const tx = me.x + Math.cos(aimAngleRef.current) * dJump;
-            const ty = me.y + Math.sin(aimAngleRef.current) * dJump;
-            ctx.setLineDash([5, 5]);
-            ctx.strokeStyle = holding ? '#FACC15' : 'rgba(250,204,21,0.55)';
-            ctx.lineWidth = holding ? 3.5 : 2;
-            ctx.beginPath();
-            ctx.moveTo(me.x, me.y);
-            ctx.lineTo(tx, ty);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            ctx.strokeStyle = '#FACC15';
-            ctx.beginPath();
-            ctx.arc(tx, ty, holding ? 10 : 6, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-
-          for (const p of view.players) {
-            ctx.fillStyle = view.simTimeMs < p.dunkUntilMs ? '#38BDF8' : p.color;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.font = '18px serif';
+            ctx.fillStyle = r === 14 ? '#0B0E14' : '#FFFFFF';
+            ctx.font = '900 9px ui-monospace, monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('🐸', p.x, p.y);
+            ctx.fillText(lbl, view.targetX, r === 14 ? view.targetY : view.targetY - r + 9);
+          }
+
+          // Landed Frog Markers for current round
+          for (const m of view.markers) {
+            ctx.fillStyle = m.color;
+            ctx.beginPath();
+            ctx.arc(m.x, m.y, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.font = '11px serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🐸', m.x, m.y);
+          }
+
+          // Bottom Launch Pad
+          ctx.fillStyle = '#15803D';
+          ctx.beginPath();
+          ctx.ellipse(FROG_START_X, FROG_START_Y + 4, 28, 14, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Aim Laser + Power Landing Reticle for Active Player
+          if (isMyTurn) {
+            const dJump = 55 + chargePower * 185;
+            const lx = FROG_START_X + Math.cos(aimAngleRef.current) * dJump;
+            const ly = FROG_START_Y + Math.sin(aimAngleRef.current) * dJump;
+            ctx.setLineDash([6, 5]);
+            ctx.strokeStyle = holding ? '#FACC15' : 'rgba(250,204,21,0.7)';
+            ctx.lineWidth = holding ? 3.5 : 2;
+            ctx.beginPath();
+            ctx.moveTo(FROG_START_X, FROG_START_Y);
+            ctx.lineTo(lx, ly);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = holding ? '#FACC15' : '#FFFFFF';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(lx, ly, holding ? 10 : 7, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Active Frog on Launch Pad
+          if (activePlayer && !view.winnerId) {
+            ctx.fillStyle = activePlayer.color;
+            ctx.beginPath();
+            ctx.arc(FROG_START_X, FROG_START_Y, 15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.font = '20px serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🐸', FROG_START_X, FROG_START_Y);
           }
 
           particlesRef.current.update(dt);
@@ -162,19 +224,20 @@ const FrogsBoard: React.FC<GameBoardProps<FrogPondState, FrogPondAction>> = ({
 
       <button
         type="button"
-        disabled={Boolean(view.winnerId) || dunked}
+        disabled={!isMyTurn}
         onPointerDown={(e) => { e.preventDefault(); startHold(); }}
         onPointerUp={(e) => { e.preventDefault(); releaseLeap(); }}
         onPointerCancel={releaseLeap}
-        className={`w-full rounded-2xl py-5 text-lg font-black select-none touch-none transition active:scale-[0.98] cursor-pointer ${
-          dunked
-            ? 'bg-sky-950 border-2 border-sky-400 text-sky-200'
-            : holding
-              ? 'bg-amber-400 text-slate-950'
-              : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
-        }`}
+        className={`w-full rounded-2xl py-5 text-lg font-black select-none touch-none transition active:scale-[0.98] cursor-pointer disabled:opacity-45 ${holding
+            ? 'bg-amber-400 text-slate-950'
+            : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+          }`}
       >
-        {dunked ? '💦 DUNKED (1.4s)…' : holding ? 'RELEASE TO LEAP!' : '🐸 HOLD TO CHARGE & LEAP!'}
+        {!isMyTurn
+          ? `Waiting for ${activePlayer?.nickname ?? 'player'}…`
+          : holding
+            ? '🎯 RELEASE TO JUMP!'
+            : '🐸 HOLD TO LOCK AIM & CHARGE JUMP!'}
       </button>
     </div>
   );
@@ -188,16 +251,16 @@ export const frogsPlugin: GamePlugin<
 > = {
   id: 'frogs',
   name: 'Frogs',
-  tagline: 'Hold to charge leap distance — catch flies & bump rivals off lily pads!',
+  tagline: 'Turn-based Frog Darts — Round 1 static, then moving concentric target!',
   category: 'arcade',
   playStyle: 'silent',
-  avgMinutes: 1,
+  avgMinutes: 2,
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Arrow sweeps automatically. Hold to lock aim & charge leap distance; release to jump!',
-    'Flies (+1), golden dragonflies (+2), bumping rivals (+1). Water dunk pauses 1.4s.',
-    'Highest score at 45s wins!',
+    'Turn-by-turn across 4 rounds: Round 1 is STATIC; Rounds 2–4 MOVE faster each round!',
+    'Hold to lock the sweeping aim arrow & charge jump power; release to land on the dartboard.',
+    'Scoring: Gold Bullseye +10, Red +5, Cyan +3, Green +1, Water 0. Highest total wins!',
   ],
   minPlayers: 2,
   maxPlayers: 4,
@@ -208,6 +271,7 @@ export const frogsPlugin: GamePlugin<
   reduce: (s, a, id) => reduceFrogs(s, a, id),
   projectForPlayer: projectFrogs,
   getWinnerId: (s) => s.winnerId,
+  getCurrentTurnPlayerId: (s) => (s.winnerId ? null : s.players[s.turnIndex]?.id ?? null),
   getBotAction: getFrogsBotAction,
   getBotMove: (s, id) => getFrogsBotAction(s, id, 'normal'),
   renderBoard: FrogsBoard,

@@ -61,29 +61,67 @@ function polygonCentroid(pts: Point2D[]): Point2D {
 }
 
 /**
- * Generates 4 non-overlapping polygons filling 100% of [0..400, 0..400],
- * strictly calibrated so largest region is 3%..11% larger than 2nd largest.
+ * Generates 4 deceptive, non-overlapping polygons filling 100% of [0..400, 0..400]
+ * using varied optical-illusion cut families (skewed star quads, diagonal strips,
+ * and asymmetric 5-vertex shapes), strictly calibrated to a razor-thin 1.2%..3.8%
+ * margin between largest and 2nd-largest so eyeballing is genuinely tough!
  */
 export function makeCalibratedLayout(rng: () => number): SquaresBoardLayout {
   const total = BOARD * BOARD;
-  for (let attempt = 0; attempt < 60; attempt++) {
-    const cX = Math.round(BOARD * (0.4 + rng() * 0.2));
-    const cY = Math.round(BOARD * (0.4 + rng() * 0.2));
-    const tX = Math.round(BOARD * (0.36 + rng() * 0.28));
-    const bX = Math.round(BOARD * (0.36 + rng() * 0.28));
-    const lY = Math.round(BOARD * (0.36 + rng() * 0.28));
-    const rY = Math.round(BOARD * (0.36 + rng() * 0.28));
+  for (let attempt = 0; attempt < 220; attempt++) {
+    const family = Math.floor(rng() * 3);
+    let polygons: Point2D[][];
 
-    const polygons: Point2D[][] = [
-      [{ x: 0, y: 0 }, { x: tX, y: 0 }, { x: cX, y: cY }, { x: 0, y: lY }],
-      [{ x: tX, y: 0 }, { x: BOARD, y: 0 }, { x: BOARD, y: rY }, { x: cX, y: cY }],
-      [{ x: 0, y: lY }, { x: cX, y: cY }, { x: bX, y: BOARD }, { x: 0, y: BOARD }],
-      [{ x: cX, y: cY }, { x: BOARD, y: rY }, { x: BOARD, y: BOARD }, { x: bX, y: BOARD }],
-    ];
+    if (family === 0) {
+      // Family A: Skewed Star-Hub Quads (sharp diagonal shear -> strong illusion)
+      const cX = Math.round(BOARD * (0.28 + rng() * 0.44));
+      const cY = Math.round(BOARD * (0.28 + rng() * 0.44));
+      const tX = Math.round(BOARD * (0.2 + rng() * 0.6));
+      const bX = Math.round(BOARD * (0.2 + rng() * 0.6));
+      const lY = Math.round(BOARD * (0.2 + rng() * 0.6));
+      const rY = Math.round(BOARD * (0.2 + rng() * 0.6));
+      polygons = [
+        [{ x: 0, y: 0 }, { x: tX, y: 0 }, { x: cX, y: cY }, { x: 0, y: lY }],
+        [{ x: tX, y: 0 }, { x: BOARD, y: 0 }, { x: BOARD, y: rY }, { x: cX, y: cY }],
+        [{ x: 0, y: lY }, { x: cX, y: cY }, { x: bX, y: BOARD }, { x: 0, y: BOARD }],
+        [{ x: cX, y: cY }, { x: BOARD, y: rY }, { x: BOARD, y: BOARD }, { x: bX, y: BOARD }],
+      ];
+    } else if (family === 1) {
+      // Family B: Angled Vertical + Offset Horizontal Slices (wide vs tall illusion)
+      const topSplit = Math.round(BOARD * (0.34 + rng() * 0.32));
+      const midSplit = Math.round(BOARD * (0.34 + rng() * 0.32));
+      const botSplit = Math.round(BOARD * (0.34 + rng() * 0.32));
+      const leftY = Math.round(BOARD * (0.3 + rng() * 0.4));
+      const rightY = Math.round(BOARD * (0.3 + rng() * 0.4));
+      polygons = [
+        [{ x: 0, y: 0 }, { x: topSplit, y: 0 }, { x: midSplit, y: leftY }, { x: 0, y: leftY }],
+        [{ x: topSplit, y: 0 }, { x: BOARD, y: 0 }, { x: BOARD, y: rightY }, { x: midSplit, y: leftY }],
+        [{ x: 0, y: leftY }, { x: midSplit, y: leftY }, { x: botSplit, y: BOARD }, { x: 0, y: BOARD }],
+        [{ x: midSplit, y: leftY }, { x: BOARD, y: rightY }, { x: BOARD, y: BOARD }, { x: botSplit, y: BOARD }],
+      ];
+    } else {
+      // Family C: Asymmetric Guillotine Strips with Slanted Interior Cuts (4 tricky trapezoids)
+      const x1 = Math.round(BOARD * (0.2 + rng() * 0.14));
+      const x2 = Math.round(BOARD * (0.44 + rng() * 0.14));
+      const x3 = Math.round(BOARD * (0.68 + rng() * 0.14));
+      const bx1 = Math.round(BOARD * (0.18 + rng() * 0.18));
+      const bx2 = Math.round(BOARD * (0.42 + rng() * 0.18));
+      const bx3 = Math.round(BOARD * (0.66 + rng() * 0.18));
+      if (!(bx1 < bx2 - 40 && bx2 < bx3 - 40 && x1 < x2 - 40 && x2 < x3 - 40)) continue;
+      polygons = [
+        [{ x: 0, y: 0 }, { x: x1, y: 0 }, { x: bx1, y: BOARD }, { x: 0, y: BOARD }],
+        [{ x: x1, y: 0 }, { x: x2, y: 0 }, { x: bx2, y: BOARD }, { x: bx1, y: BOARD }],
+        [{ x: x2, y: 0 }, { x: x3, y: 0 }, { x: bx3, y: BOARD }, { x: bx2, y: BOARD }],
+        [{ x: x3, y: 0 }, { x: BOARD, y: 0 }, { x: BOARD, y: BOARD }, { x: bx3, y: BOARD }],
+      ];
+    }
+
     const pct = polygons.map((poly) => (polygonArea(poly) / total) * 100);
+    const sumPct = pct.reduce((a, b) => a + b, 0);
+    if (Math.abs(sumPct - 100) > 0.25) continue;
     const sorted = [...pct].sort((a, b) => b - a);
     const diff = sorted[0] - sorted[1];
-    if (diff >= 3.0 && diff <= 11.0 && sorted[3] >= 12) {
+    if (diff >= 1.2 && diff <= 3.8 && sorted[3] >= 16) {
       const areas: [number, number, number, number] = [
         Math.round(pct[0] * 10) / 10,
         Math.round(pct[1] * 10) / 10,
@@ -103,12 +141,12 @@ export function makeCalibratedLayout(rng: () => number): SquaresBoardLayout {
     }
   }
 
-  // Deterministic guaranteed-calibrated fallback: [30.8%, 24.2%, 25.2%, 19.8%] -> 5.6% margin!
+  // Deterministic guaranteed-tight fallback: [27.5%, 25.5%, 23.9%, 23.1%] -> exact 2.0% razor margin!
   const polygons: Point2D[][] = [
-    [{ x: 0, y: 0 }, { x: 224, y: 0 }, { x: 224, y: 220 }, { x: 0, y: 220 }],
-    [{ x: 224, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 220 }, { x: 224, y: 220 }],
-    [{ x: 0, y: 220 }, { x: 224, y: 220 }, { x: 224, y: 400 }, { x: 0, y: 400 }],
-    [{ x: 224, y: 220 }, { x: 400, y: 220 }, { x: 400, y: 400 }, { x: 224, y: 400 }],
+    [{ x: 0, y: 0 }, { x: 220, y: 0 }, { x: 196, y: 220 }, { x: 0, y: 202 }],
+    [{ x: 220, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 206 }, { x: 196, y: 220 }],
+    [{ x: 0, y: 202 }, { x: 196, y: 220 }, { x: 210, y: 400 }, { x: 0, y: 400 }],
+    [{ x: 196, y: 220 }, { x: 400, y: 206 }, { x: 400, y: 400 }, { x: 210, y: 400 }],
   ];
   const pct = polygons.map((poly) => Math.round((polygonArea(poly) / total) * 1000) / 10) as [
     number,
@@ -116,11 +154,15 @@ export function makeCalibratedLayout(rng: () => number): SquaresBoardLayout {
     number,
     number,
   ];
+  let largestIndex = 0;
+  for (let i = 1; i < 4; i++) {
+    if (pct[i] > pct[largestIndex]) largestIndex = i;
+  }
   return {
     polygons,
     centroids: polygons.map(polygonCentroid),
     areas: pct,
-    largestIndex: 0,
+    largestIndex,
   };
 }
 
@@ -227,7 +269,7 @@ export function getSquaresBotAction(
 ): SquaresAreaAction | null {
   if (state.phase === 'reveal') return { type: 'NEXT_ROUND' };
   if (state.phase !== 'guessing' || state.picks[botId] !== undefined) return null;
-  const sigma = difficulty === 'smart' ? 1.8 : difficulty === 'normal' ? 4.0 : 8.0;
+  const sigma = difficulty === 'smart' ? 1.1 : difficulty === 'normal' ? 2.6 : 5.5;
   let best = 0;
   let bestEst = -999;
   for (let i = 0; i < 4; i++) {

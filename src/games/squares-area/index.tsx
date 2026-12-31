@@ -26,11 +26,10 @@ const SquaresSettings: React.FC<GameSettingsProps<SquaresConfig>> = ({ config, o
           type="button"
           disabled={disabled}
           onClick={() => onChange({ rounds: r })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.rounds === r
+          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${config.rounds === r
               ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
               : 'border-slate-700 text-slate-400'
-          }`}
+            }`}
         >
           {r} Rounds
         </button>
@@ -64,7 +63,7 @@ const SquaresBoard: React.FC<
     }
     if (view.phase === 'reveal') {
       playSfx('score');
-      const t = setTimeout(() => dispatch({ type: 'NEXT_ROUND' }), 2500);
+      const t = setTimeout(() => dispatch({ type: 'NEXT_ROUND' }), 3400);
       return () => clearTimeout(t);
     }
   }, [isHost, view.phase, view.round, view.deadlineAt, dispatch]);
@@ -141,9 +140,8 @@ const SquaresBoard: React.FC<
                 playSfx('tap');
                 dispatch({ type: 'PICK', index: idx });
               }}
-              className={`rounded-2xl border-2 py-3 text-sm font-black text-slate-950 transition active:scale-95 cursor-pointer disabled:opacity-60 ${
-                picked ? 'border-white scale-105' : 'border-transparent'
-              }`}
+              className={`rounded-2xl border-2 py-3 text-sm font-black text-slate-950 transition active:scale-95 cursor-pointer disabled:opacity-60 ${picked ? 'border-white scale-105' : 'border-transparent'
+                }`}
               style={{ backgroundColor: REGION_COLORS[idx] }}
             >
               {name} {picked ? '✓' : ''}
@@ -183,7 +181,7 @@ export const squaresAreaPlugin: GamePlugin<
   passAndPlayReady: true,
   partyCupEligible: true,
   rulesSummary: [
-    'Each round splits the 400×400 square into 4 polygons with a 3%–11% largest margin.',
+    'Tricky optical-illusion cuts (star quads, offset slices & slanted strips) with razor-thin 1.2%–3.8% margins!',
     'Fastest correct pick earns +2 pts; other correct picks earn +1 pt.',
     'Exact percentages reveal on every region centroid after 6s or all lock in.',
   ],

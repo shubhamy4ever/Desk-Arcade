@@ -24,14 +24,10 @@ describe('Stage 3 Arena & Runner (#68–#69)', () => {
     expect(s.wrestlers[0].x).not.toBe(startX);
   });
 
-  it('frogs scores on landing on a lily pad with a bug', () => {
-    const s = createInitialFrogsState(PLAYERS, () => 0.5);
-    const pad = s.pads.find((p) => p.bug !== 'none') || s.pads[1];
-    const p1 = s.players[0];
-    const ang = Math.atan2(pad.y - p1.y, pad.x - p1.x);
-    const distTo = Math.hypot(pad.x - p1.x, pad.y - p1.y);
-    const power = Math.max(0.3, Math.min(1, (distTo - 40) / 105));
-    const next = reduceFrogs(s, { type: 'JUMP', angle: ang, power }, 'p1').state;
-    expect(next.players[0].score).toBeGreaterThanOrEqual(0);
+  it('frogs scores dartboard points based on landing distance from target', () => {
+    const s = createInitialFrogsState(PLAYERS);
+    const exactPower = (154 - 55) / 185;
+    const next = reduceFrogs(s, { type: 'JUMP', angle: -Math.PI / 2, power: exactPower }, 'p1').state;
+    expect(next.players[0].score).toBe(10); // bullseye!
   });
 });

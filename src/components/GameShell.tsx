@@ -40,6 +40,7 @@ const OPEN_BOARD_TURN_GAMES = new Set([
   'carrom',
   'pocket-tanks',
   'jenga',
+  'frogs',
 ]);
 
 interface GameShellProps {
