@@ -114,7 +114,7 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
               <span className="font-mono text-white">{p.hp}hp</span>
             </div>
             <div className="h-1.5 bg-slate-800 rounded-full mt-1 overflow-hidden">
-              <div className="h-full transition-all duration-300" style={{ width: `${p.hp}%`, backgroundColor: p.color }} />
+              <div className="h-full w-full origin-left transition-transform duration-300" style={{ transform: `scaleX(${Math.max(0, Math.min(1, p.hp / 100))})`, backgroundColor: p.color }} />
             </div>
           </div>
         ))}

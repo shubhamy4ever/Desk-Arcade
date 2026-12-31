@@ -175,7 +175,7 @@ const SsBoard: React.FC<GameBoardProps<SsPublicView, SsAction>> = ({ view, myPla
                 >
                   {here.length > 0 ? (
                     <span
-                      className={`text-lg leading-none drop-shadow animate-pop-in ${
+                      className={`text-lg leading-none animate-pop-in ${
                         here[0].cloaked || here[0].smoked ? 'opacity-50' : ''
                       }`}
                     >

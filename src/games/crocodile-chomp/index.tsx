@@ -161,7 +161,7 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
                 type="button"
                 disabled={!isMyTurn || pressed}
                 onClick={() => dispatch({ type: 'PRESS_TOOTH', index: idx })}
-                className={`h-14 rounded-b-2xl rounded-t-md border-2 font-mono text-xs font-black transition-all ${
+                className={`h-14 rounded-b-2xl rounded-t-md border-2 font-mono text-xs font-black transition-transform duration-150 ${
                   pressed
                     ? 'bg-rose-950/60 border-rose-900/40 text-rose-400/50 scale-y-50 translate-y-2'
                     : isHighlighted

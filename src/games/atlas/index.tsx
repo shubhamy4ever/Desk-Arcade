@@ -51,7 +51,7 @@ const AtlasBoard: React.FC<GameBoardProps<AtlasState, AtlasAction>> = ({ view, m
         <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
           Next Place Starts With
         </div>
-        <div className="text-7xl font-black text-cyan-300 leading-none drop-shadow-[0_0_20px_rgba(34,211,238,0.4)]">
+        <div className="text-7xl font-black text-cyan-300 leading-none">
           {view.requiredLetter}
         </div>
         <div className="text-xs text-slate-300">{view.lastBanner}</div>

@@ -132,8 +132,8 @@ const TabooBoard: React.FC<GameBoardProps<ReturnType<typeof projectTaboo>, Taboo
 
       <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
         <div
-          className={`h-full transition-all duration-200 ${secsLeft <= 10 ? 'bg-rose-500' : 'bg-cyan-400'}`}
-          style={{ width: `${pct}%` }}
+          className={`h-full w-full origin-left transition-transform duration-200 ${secsLeft <= 10 ? 'bg-rose-500' : 'bg-cyan-400'}`}
+          style={{ transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})` }}
         />
       </div>
 

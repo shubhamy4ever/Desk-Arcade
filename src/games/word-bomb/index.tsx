@@ -128,9 +128,9 @@ const WbBoard: React.FC<GameBoardProps<WordBombState, WordBombAction>> = ({ view
         {/* Live Shrinking Fuse Bar */}
         <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden">
           <div
-            className="h-full rounded-full transition-[width] duration-100 ease-linear"
+            className="h-full w-full origin-left rounded-full transition-transform duration-100 ease-linear"
             style={{
-              width: `${pct}%`,
+              transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})`,
               backgroundColor: urgent ? '#FB7185' : pct > 50 ? '#34D399' : '#FBBF24',
             }}
           />

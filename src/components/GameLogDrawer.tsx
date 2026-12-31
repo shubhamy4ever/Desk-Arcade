@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bug, Check, Copy, ScrollText, Trash2, X } from 'lucide-react';
+import { Bug, Check, Copy, Gauge, ScrollText, Trash2, X } from 'lucide-react';
+import { loadPreferences, savePreferences } from '../network/storage';
+import { useGameStore } from '../store/gameStore';
 import type { GameLogEntry } from '../types/protocol';
 import { systemLog, type SystemLogEntry, type SystemLogLevel } from '../utils/systemLog';
 
@@ -50,6 +52,8 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
     open ? systemLog.getEntries() : []
   );
   const [copied, setCopied] = useState(false);
+  const showFpsMeter = useGameStore((s) => s.showFpsMeter);
+  const setShowFpsMeter = useGameStore((s) => s.setShowFpsMeter);
   const matchEndRef = useRef<HTMLDivElement | null>(null);
   const sysEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -165,10 +169,29 @@ export const GameLogDrawer: React.FC<GameLogDrawerProps> = React.memo(({
 
         {/* Meta strip for Debug tab */}
         {tab === 'system' && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-1.5 border-b border-slate-800/70 bg-slate-950/70 text-[10px] font-mono text-slate-400">
-            <span>Room: {roomCode || 'local'}</span>
-            <span>IP: {serverIp || 'offline'}</span>
-            <span>Game: {gameId || 'lobby'}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-slate-800/70 bg-slate-950/70 text-[10px] font-mono text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span>Room: {roomCode || 'local'}</span>
+              <span>IP: {serverIp || 'offline'}</span>
+              <span>Game: {gameId || 'lobby'}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showFpsMeter;
+                setShowFpsMeter(next);
+                const prefs = loadPreferences();
+                savePreferences({ ...prefs, showFpsMeter: next });
+              }}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                showFpsMeter
+                  ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
+                  : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Gauge className="h-3 w-3" />
+              FPS {showFpsMeter ? 'ON' : 'OFF'}
+            </button>
           </div>
         )}
 

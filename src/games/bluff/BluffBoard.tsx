@@ -44,7 +44,7 @@ const CardFace: React.FC<{
       type="button"
       onClick={onClick}
       disabled={!onClick}
-      className={`relative shrink-0 bg-[#F8FAFC] border-2 flex flex-col justify-between transition-all duration-150 select-none ${dims} ${borderClass} ${
+      className={`relative shrink-0 bg-[#F8FAFC] border-2 flex flex-col justify-between transition-transform duration-150 select-none ${dims} ${borderClass} ${
         flipDelayMs !== undefined ? 'animate-card-reveal' : ''
       } ${onClick ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
       style={flipDelayMs !== undefined ? { animationDelay: `${flipDelayMs}ms` } : undefined}
@@ -316,7 +316,7 @@ export const BluffBoard: React.FC<GameBoardProps<BluffPublicView, BluffAction>> 
                 {view.activeDeclaredRank ? (
                   <div className="space-y-1">
                     <div className="flex items-center gap-2.5">
-                      <span className="text-5xl font-black text-cyan-300 leading-none drop-shadow-[0_0_16px_rgba(34,211,238,0.45)]">
+                      <span className="text-5xl font-black text-cyan-300 leading-none">
                         {view.activeDeclaredRank}
                       </span>
                       {lastDropper && view.lastDropSummary && (

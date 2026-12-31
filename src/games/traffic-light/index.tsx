@@ -97,7 +97,7 @@ const TrafficBoard: React.FC<GameBoardProps<TrafficLightState, TrafficLightActio
             return (
               <div
                 key={n}
-                className={`h-12 w-12 rounded-full border-4 transition-all ${
+                className={`h-12 w-12 rounded-full border-4 transition-colors duration-100 ${
                   lit
                     ? 'bg-rose-500 border-rose-200 shadow-[0_0_28px_rgba(244,63,94,0.85)]'
                     : view.phase === 'go'

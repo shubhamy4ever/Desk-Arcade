@@ -84,11 +84,11 @@ const AntBoard: React.FC<GameBoardProps<AntakshariState, AntakshariAction>> = ({
         {/* Live Countdown Progress Bar */}
         <div className="h-2 w-full rounded-full bg-slate-900 overflow-hidden">
           <div
-            className={`h-full transition-all duration-200 ${secsLeft <= 5 ? 'bg-rose-500' : 'bg-amber-400'}`}
-            style={{ width: `${pct}%` }}
+            className={`h-full w-full origin-left transition-transform duration-200 ${secsLeft <= 5 ? 'bg-rose-500' : 'bg-amber-400'}`}
+            style={{ transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})` }}
           />
         </div>
-        <div className="text-7xl font-black text-amber-300 leading-none py-1 drop-shadow-[0_0_24px_rgba(251,191,36,0.45)]">
+        <div className="text-7xl font-black text-amber-300 leading-none py-1">
           {view.currentLetter}
         </div>
         <div className="text-[11px] text-slate-300">{view.lastBanner}</div>

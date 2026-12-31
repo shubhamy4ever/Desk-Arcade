@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { playTestSound } from './audio/sfxEngine';
 import { BossKeyOverlay } from './components/BossKeyOverlay';
+import { FpsMeter } from './components/FpsMeter';
 import { GameShell } from './components/GameShell';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
@@ -147,10 +148,11 @@ export const App: React.FC = () => {
         onDismiss={() => arcade.setBossKeyActive(false)}
       />
       <ToastBanner toasts={arcade.toasts} />
+      <FpsMeter />
       {arcade.status === 'reconnecting' && arcade.role !== 'none' && (
-        <div className="fixed bottom-3 inset-x-0 z-50 flex justify-center px-3 pointer-events-none animate-toast-in">
-          <div className="rounded-full bg-amber-950/95 border border-amber-400/50 px-3.5 py-1 text-xs font-bold text-amber-200 shadow-xl">
-            Reconnecting to LAN room...
+        <div className="fixed bottom-3 inset-x-0 z-40 flex justify-center px-3 pointer-events-none animate-toast-in">
+          <div className="rounded-full bg-[#0E121B]/95 border border-amber-400/50 px-3.5 py-1 text-xs font-bold text-amber-200">
+            Reconnecting…
           </div>
         </div>
       )}

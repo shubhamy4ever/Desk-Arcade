@@ -34,6 +34,7 @@ import {
 } from './storage';
 import { playSound } from '../utils/sound';
 import { systemLog } from '../utils/systemLog';
+import { useGameStore } from '../store/gameStore';
 import { LocalPassAndPlayTransport } from './localPassAndPlayTransport';
 import { DeskArcadeTransport } from './transport';
 
@@ -788,9 +789,38 @@ export function useDeskArcade() {
     document.documentElement.classList.toggle('reduced-motion', prefs.reducedMotion);
   }, [prefs.reducedMotion]);
 
-  // Keep Screen On (Wake Lock API) when hosting and enabled
+  // Sync hot UI state into Zustand store for atomic HUD subscriptions (zero board re-renders on timer/log ticks)
   useEffect(() => {
-    if (!prefs.keepScreenOn || role !== 'host') return;
+    useGameStore.getState().setShowFpsMeter(Boolean(prefs.showFpsMeter));
+  }, [prefs.showFpsMeter]);
+
+  useEffect(() => {
+    const active = roomView?.activeGame;
+    const logs = active?.log ?? [];
+    useGameStore.getState().syncHotRoomState({
+      connectionStatus: status,
+      turnPlayerId: active?.turnOwnerId ?? null,
+      turnDeadline: active?.turnDeadline ?? null,
+      players: roomView?.players ?? [],
+      logCount: logs.length,
+      chatCount: roomView?.chat.length ?? 0,
+      latestLogEntry: logs.length > 0 ? logs[logs.length - 1] : null,
+    });
+  }, [
+    status,
+    roomView?.activeGame?.turnOwnerId,
+    roomView?.activeGame?.turnDeadline,
+    roomView?.activeGame?.log,
+    roomView?.players,
+    roomView?.chat.length,
+  ]);
+
+  // Keep Screen On (Wake Lock API) when hosting OR during an active match so Android never throttles WebView FPS
+  useEffect(() => {
+    const shouldLock =
+      (prefs.keepScreenOn && role === 'host') ||
+      (role !== 'none' && roomView?.phase === 'playing');
+    if (!shouldLock) return;
     let wakeLock: { release?: () => Promise<void> } | null = null;
     const nav = navigator as Navigator & {
       wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
@@ -806,7 +836,7 @@ export function useDeskArcade() {
     return () => {
       wakeLock?.release?.().catch(() => {});
     };
-  }, [prefs.keepScreenOn, role]);
+  }, [prefs.keepScreenOn, role, roomView?.phase]);
 
   // Intercept browser/Android back press during an active room
   useEffect(() => {

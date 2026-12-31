@@ -20,6 +20,7 @@ export interface UserPreferences {
   soundVolume: number;
   reducedMotion: boolean;
   keepScreenOn: boolean;
+  showFpsMeter: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -28,6 +29,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   soundVolume: 0.7,
   reducedMotion: false,
   keepScreenOn: false,
+  showFpsMeter: false,
 };
 
 function createPlayerId(): string {
@@ -87,6 +89,7 @@ export function loadPreferences(): UserPreferences {
             : 0.7,
         reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : false,
         keepScreenOn: typeof parsed.keepScreenOn === 'boolean' ? parsed.keepScreenOn : false,
+        showFpsMeter: typeof parsed.showFpsMeter === 'boolean' ? parsed.showFpsMeter : false,
       };
     }
   } catch {

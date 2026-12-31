@@ -63,9 +63,9 @@ const JengaBoard: React.FC<GameBoardProps<JengaState, JengaAction>> = ({ view, m
         </div>
         <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
           <div
-            className="h-full transition-all duration-300"
+            className="h-full w-full origin-left transition-transform duration-300"
             style={{
-              width: `${view.wobble}%`,
+              transform: `scaleX(${Math.max(0, Math.min(1, view.wobble / 100))})`,
               background:
                 view.wobble >= 75
                   ? '#FB7185'

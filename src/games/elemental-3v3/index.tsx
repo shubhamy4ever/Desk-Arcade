@@ -83,9 +83,9 @@ const ElementalBoard: React.FC<
         </div>
         <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
           <div
-            className="h-full transition-all"
+            className="h-full w-full origin-left transition-transform duration-200"
             style={{
-              width: `${Math.max(0, (oppMon.hp / oppMon.def.maxHp) * 100)}%`,
+              transform: `scaleX(${Math.max(0, Math.min(1, oppMon.hp / oppMon.def.maxHp))})`,
               backgroundColor: TYPE_COLOR[oppMon.def.type],
             }}
           />
@@ -112,9 +112,9 @@ const ElementalBoard: React.FC<
         </div>
         <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
           <div
-            className="h-full transition-all"
+            className="h-full w-full origin-left transition-transform duration-200"
             style={{
-              width: `${Math.max(0, (myMon.hp / myMon.def.maxHp) * 100)}%`,
+              transform: `scaleX(${Math.max(0, Math.min(1, myMon.hp / myMon.def.maxHp))})`,
               backgroundColor: TYPE_COLOR[myMon.def.type],
             }}
           />

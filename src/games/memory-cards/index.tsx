@@ -95,7 +95,7 @@ const MemoryBoard: React.FC<
                 playSfx('cardFlip');
                 dispatch({ type: 'FLIP', index: idx });
               }}
-              className={`aspect-square rounded-2xl border-2 text-2xl sm:text-3xl font-black flex items-center justify-center transition-all ${
+              className={`aspect-square rounded-2xl border-2 text-2xl sm:text-3xl font-black flex items-center justify-center transition-transform duration-150 ${
                 c.matched
                   ? 'opacity-90'
                   : showing

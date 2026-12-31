@@ -327,6 +327,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 />
                 Reduced Motion
               </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(prefs.showFpsMeter)}
+                  onChange={(e) => onUpdatePrefs({ showFpsMeter: e.target.checked })}
+                  className="accent-emerald-400"
+                />
+                FPS Meter
+              </label>
             </div>
             {prefs.soundEnabled && (
               <div className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80">

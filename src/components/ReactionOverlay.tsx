@@ -17,7 +17,7 @@ export const ReactionOverlay: React.FC<{ reactions: ReactionEvent[] }> = React.m
               className="absolute bottom-0 flex flex-col items-center animate-float-reaction"
               style={{ left: `${leftPct}%` }}
             >
-              <span className="text-3xl drop-shadow-lg">{rx.emoji}</span>
+              <span className="text-3xl">{rx.emoji}</span>
               <span
                 className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-950/85 border border-slate-700/70 whitespace-nowrap"
                 style={{ color: rx.color }}

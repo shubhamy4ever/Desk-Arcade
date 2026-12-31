@@ -197,8 +197,8 @@ const SmileyBoard: React.FC<GameBoardProps<SmileyShuffleState, SmileyAction>> = 
         {view.phase === 'show' && (
           <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
             <div
-              className="h-full bg-amber-400 rounded-full transition-[width] duration-75 ease-linear"
-              style={{ width: `${memorizePct}%` }}
+              className="h-full w-full origin-left bg-amber-400 rounded-full transition-transform duration-75 ease-linear"
+              style={{ transform: `scaleX(${Math.max(0, Math.min(1, memorizePct / 100))})` }}
             />
           </div>
         )}

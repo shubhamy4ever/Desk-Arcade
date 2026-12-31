@@ -15,12 +15,16 @@ import {
 } from 'lucide-react';
 import { playSfx } from '../audio/sfxEngine';
 import { getGamePlugin } from '../games/registry';
+import type { GameBoardProps } from '../games/types';
+import { useGameStore } from '../store/gameStore';
 import { QUICK_REACTIONS, type ReactionEvent, type RoomPublicView } from '../types/protocol';
 import { ChatDrawer } from './ChatDrawer';
 import { GameErrorBoundary } from './GameErrorBoundary';
 import { GameLogDrawer } from './GameLogDrawer';
 import { ReactionOverlay } from './ReactionOverlay';
 import { RulesModal } from './RulesModal';
+
+const NOOP_DISPATCH = () => {};
 
 const OPEN_BOARD_TURN_GAMES = new Set([
   'chain-reaction',
@@ -42,6 +46,78 @@ const OPEN_BOARD_TURN_GAMES = new Set([
   'jenga',
   'frogs',
 ]);
+
+/**
+ * Atomic turn timer badge subscribing strictly to turnDeadline in Zustand.
+ * Ticking down every 250ms NEVER re-renders GameShell or the active game board!
+ */
+const TurnTimerBadge: React.FC = React.memo(() => {
+  const deadline = useGameStore((s) => s.turnDeadline);
+  const [remainingSec, setRemainingSec] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!deadline) {
+      setRemainingSec(null);
+      return;
+    }
+    let lastTicked = -1;
+    const tick = () => {
+      const next = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemainingSec((prev) => (prev === next ? prev : next));
+      if (next > 0 && next <= 3 && next !== lastTicked) {
+        lastTicked = next;
+        playSfx('tick');
+      }
+    };
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [deadline]);
+
+  if (remainingSec === null) return null;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-mono font-bold border ${
+        remainingSec <= 5
+          ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
+          : 'border-slate-700 bg-slate-900 text-cyan-300'
+      }`}
+    >
+      <Timer className="h-3 w-3" />
+      {remainingSec}s
+    </span>
+  );
+});
+
+const MemoBoardSlot = React.memo(
+  ({
+    Board,
+    view,
+    myPlayerId,
+    isHost,
+    dispatch,
+    events,
+  }: {
+    Board: React.FC<GameBoardProps<any, any>>;
+    view: unknown;
+    myPlayerId: string;
+    isHost: boolean;
+    dispatch: (action: unknown) => void;
+    events: RoomPublicView['activeGame'] extends infer G
+      ? G extends { events: infer E }
+        ? E
+        : never
+      : never;
+  }) => (
+    <Board
+      view={view}
+      myPlayerId={myPlayerId}
+      isHost={isHost}
+      dispatch={dispatch}
+      events={events}
+    />
+  )
+);
 
 interface GameShellProps {
   room: RoomPublicView;
@@ -95,7 +171,6 @@ export const GameShell: React.FC<GameShellProps> = ({
   const [rulesOpen, setRulesOpen] = useState(false);
   const [seenLogCount, setSeenLogCount] = useState(0);
   const [seenChatCount, setSeenChatCount] = useState(0);
-  const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const [handoffRevealedFor, setHandoffRevealedFor] = useState<string | null>(null);
   const [handoffDelayedReady, setHandoffDelayedReady] = useState(true);
   const [turnFlashKey, setTurnFlashKey] = useState<string | null>(null);
@@ -182,26 +257,6 @@ export const GameShell: React.FC<GameShellProps> = ({
     if (chatOpen) setSeenChatCount(room.chat.length);
   }, [chatOpen, room.chat.length]);
 
-  useEffect(() => {
-    const deadline = active?.turnDeadline;
-    if (!deadline) {
-      setRemainingSec(null);
-      return;
-    }
-    let lastTicked = -1;
-    const tick = () => {
-      const next = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      setRemainingSec(next);
-      if (next > 0 && next <= 3 && next !== lastTicked) {
-        lastTicked = next;
-        playSfx('tick');
-      }
-    };
-    tick();
-    const id = setInterval(tick, 250);
-    return () => clearInterval(id);
-  }, [active?.turnDeadline]);
-
   return (
     <div className="min-h-full w-full flex flex-col bg-[#0B0E14] safe-area-pad">
       {/* Compact Top Bar — fits cleanly on 360px mobile portrait with zero overflow */}
@@ -241,18 +296,7 @@ export const GameShell: React.FC<GameShellProps> = ({
               🏆{room.tournament.currentIndex + 1}/{room.tournament.totalGames}
             </span>
           )}
-          {remainingSec !== null && (
-            <span
-              className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-mono font-bold border ${
-                remainingSec <= 5
-                  ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
-                  : 'border-slate-700 bg-slate-900 text-cyan-300'
-              }`}
-            >
-              <Timer className="h-3 w-3" />
-              {remainingSec}s
-            </span>
-          )}
+          <TurnTimerBadge />
         </div>
 
         {/* Right utility bar: Rules, Skip(host), Chat, Log, Boss-Key */}
@@ -472,11 +516,12 @@ export const GameShell: React.FC<GameShellProps> = ({
             onBackToLobby={onBackToLobby}
             onRestart={isHost ? onPlayAgain : undefined}
           >
-            <Board
+            <MemoBoardSlot
+              Board={Board}
               view={active.view}
               myPlayerId={myPlayerId}
               isHost={isHost}
-              dispatch={isSpectator || isMatchOver ? () => {} : onDispatchAction}
+              dispatch={isSpectator || isMatchOver ? NOOP_DISPATCH : onDispatchAction}
               events={active.events}
             />
           </GameErrorBoundary>
