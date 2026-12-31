@@ -58,9 +58,9 @@ const QuoridorBoard: React.FC<GameBoardProps<QuoridorState, QuoridorAction>> = (
   const boardPx = QUORIDOR_SIZE * cellSize + (QUORIDOR_SIZE - 1) * gap;
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-3 w-full max-w-md mx-auto px-3 pb-4">
+    <div className="flex flex-1 min-h-0 flex-col items-center justify-between gap-2 w-full max-w-lg mx-auto px-2 pb-2 overflow-hidden">
       <div
-        className="w-full rounded-2xl border px-3.5 py-2 flex items-center justify-between text-xs font-bold"
+        className="w-full shrink-0 rounded-2xl border px-3.5 py-2 flex items-center justify-between text-xs font-bold"
         style={{
           borderColor: `${active?.color || '#22D3EE'}66`,
           backgroundColor: `${active?.color || '#22D3EE'}14`,
@@ -76,7 +76,7 @@ const QuoridorBoard: React.FC<GameBoardProps<QuoridorState, QuoridorAction>> = (
         </span>
       </div>
 
-      <div className="flex flex-wrap justify-center gap-1.5">
+      <div className="flex flex-wrap justify-center gap-1.5 shrink-0">
         {view.players.map((p) => (
           <div
             key={p.id}
@@ -90,7 +90,7 @@ const QuoridorBoard: React.FC<GameBoardProps<QuoridorState, QuoridorAction>> = (
       </div>
 
       {isMyTurn && (
-        <div className="flex gap-1.5 w-full">
+        <div className="flex gap-1.5 w-full shrink-0">
           {(
             [
               { id: 'move', label: 'Move Pawn' },
@@ -115,8 +115,12 @@ const QuoridorBoard: React.FC<GameBoardProps<QuoridorState, QuoridorAction>> = (
         </div>
       )}
 
-      <div className="glass-panel rounded-2xl p-2 w-full flex justify-center">
-        <svg viewBox={`0 0 ${boardPx} ${boardPx}`} className="w-full max-w-[390px] touch-manipulation select-none">
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <div
+          className="glass-panel rounded-2xl p-2 flex items-center justify-center"
+          style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
+        >
+          <svg viewBox={`0 0 ${boardPx} ${boardPx}`} className="w-full h-full touch-manipulation select-none">
           {/* Cells */}
           {Array.from({ length: QUORIDOR_SIZE }, (_, r) =>
             Array.from({ length: QUORIDOR_SIZE }, (_, c) => {
@@ -214,6 +218,7 @@ const QuoridorBoard: React.FC<GameBoardProps<QuoridorState, QuoridorAction>> = (
               })
             )}
         </svg>
+        </div>
       </div>
     </div>
   );

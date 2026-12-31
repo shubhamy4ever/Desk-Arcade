@@ -76,8 +76,8 @@ const PingPongBoard: React.FC<GameBoardProps<PingPongState, PingPongAction>> = (
   };
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-md mx-auto">
-      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto">
+      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono shrink-0">
         <span className="text-emerald-300">BOT {view.scores[0]}</span>
         <span className={`text-[11px] ${view.rallyCount >= 8 ? 'text-amber-300 font-black' : 'text-slate-400'}`}>
           {view.rallyCount >= 8 ? `🔥 RALLY ${view.rallyCount}` : `RALLY ${view.rallyCount}`}
@@ -85,11 +85,15 @@ const PingPongBoard: React.FC<GameBoardProps<PingPongState, PingPongAction>> = (
         <span className="text-rose-300">{view.scores[1]} TOP</span>
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={280}
-        logicalHeight={320}
-        className="w-full max-w-[300px] rounded-3xl border-2 border-emerald-400/50 bg-[#0A101B]"
-        style={{ aspectRatio: '280 / 320' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={280}
+          logicalHeight={320}
+          className="rounded-3xl border-2 border-emerald-400/50 bg-[#0A101B]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 280 / 320))',
+            height: 'min(100cqh, calc(100cqw * 320 / 280))',
+          }}
         onPointerDown={sendX}
         onPointerMove={(e) => { if (e.buttons === 1 || e.pointerType === 'touch') sendX(e); }}
         onFrame={({ ctx, width, height, dt }) => {
@@ -150,6 +154,7 @@ const PingPongBoard: React.FC<GameBoardProps<PingPongState, PingPongAction>> = (
           }
         }}
       />
+      </div>
     </div>
   );
 };

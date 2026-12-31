@@ -138,12 +138,12 @@ const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
     : view.coins.filter((c) => !c.pocketed);
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-2.5 w-full max-w-md mx-auto px-3 pb-4">
-      <div className="glass-panel rounded-2xl px-3.5 py-2 w-full text-xs font-bold text-center" style={{ color: active?.color || '#F59E0B' }}>
+    <div className="flex flex-1 min-h-0 flex-col items-center justify-between gap-2 w-full max-w-lg mx-auto px-2 pb-2 overflow-hidden">
+      <div className="glass-panel rounded-2xl px-3.5 py-2 w-full text-xs font-bold text-center shrink-0" style={{ color: active?.color || '#F59E0B' }}>
         {animating ? 'Sliding...' : view.lastBanner}
       </div>
 
-      <div className="flex flex-wrap justify-center gap-1.5">
+      <div className="flex flex-wrap justify-center gap-1.5 shrink-0">
         {view.players.map((p) => (
           <div key={p.id} className="rounded-full border border-slate-800 bg-slate-900/70 px-2.5 py-1 text-xs">
             {p.emoji} {p.nickname}: <span className="font-mono font-bold text-amber-300">{p.score}</span>
@@ -151,10 +151,14 @@ const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
         ))}
       </div>
 
-      <div className="glass-panel rounded-3xl p-2 w-full flex justify-center">
-        <svg
-          viewBox={`0 0 ${CARROM_SIZE} ${CARROM_SIZE}`}
-          className="w-full max-w-[360px] rounded-2xl border-8 border-amber-950 bg-[#D7B98E] touch-none select-none cursor-crosshair"
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <div
+          className="glass-panel rounded-3xl p-2 flex items-center justify-center"
+          style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
+        >
+          <svg
+            viewBox={`0 0 ${CARROM_SIZE} ${CARROM_SIZE}`}
+            className="w-full h-full rounded-2xl border-8 border-amber-950 bg-[#D7B98E] touch-none select-none cursor-crosshair"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -204,10 +208,11 @@ const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
             style={{ willChange: 'transform, opacity' }}
           />
         </svg>
+        </div>
       </div>
 
       {isMyTurn && (
-        <div className="w-full px-2 space-y-1">
+        <div className="w-full shrink-0 px-2 space-y-1">
           <div className="flex justify-between text-[10px] text-slate-400">
             <span>Striker Position</span>
             <span>Drag back on board to shoot</span>

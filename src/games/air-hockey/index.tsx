@@ -79,95 +79,109 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
     dispatch({ type: 'MOVE_MALLET', x, y });
   };
 
+  const team0Name = view.mallets.find((m) => m.team === 0)?.nickname ?? 'Bottom';
+  const team1Name = view.mallets.find((m) => m.team === 1)?.nickname ?? 'Top';
+
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-md mx-auto">
-      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono">
-        <span className="text-cyan-300">BOT {view.scores[0]}</span>
-        <span className="text-[11px] text-slate-400">TO {view.config.targetGoals}</span>
-        <span className="text-rose-300">{view.scores[1]} TOP</span>
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto">
+      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between gap-2 text-sm font-black font-mono shrink-0">
+        <span className="text-cyan-300 truncate max-w-[38%]">{team0Name} {view.scores[0]}</span>
+        <span className="text-[11px] text-[#A3A7C0] shrink-0">TO {view.config.targetGoals}</span>
+        <span className="text-rose-300 truncate max-w-[38%]">{view.scores[1]} {team1Name}</span>
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={280}
-        logicalHeight={360}
-        className="w-full max-w-[300px] rounded-3xl border-2 border-cyan-400/50 bg-[#080F1E]"
-        style={{ aspectRatio: '280 / 360' }}
-        onPointerDown={(e) => { draggingRef.current = true; sendPointer(e); }}
-        onPointerMove={(e) => { if (draggingRef.current) sendPointer(e); }}
-        onPointerUp={() => { draggingRef.current = false; }}
-        onPointerCancel={() => { draggingRef.current = false; }}
-        onFrame={({ ctx, width, height, dt }) => {
-          ctx.clearRect(0, 0, width, height);
-          ctx.strokeStyle = 'rgba(34,211,238,0.28)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(0, height / 2);
-          ctx.lineTo(width, height / 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(width / 2, height / 2, 42, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = 'rgba(244,63,94,0.38)';
-          ctx.fillRect(88, 0, 104, 10);
-          ctx.fillStyle = 'rgba(34,211,238,0.38)';
-          ctx.fillRect(88, height - 10, 104, 10);
-
-          const k = Math.min(1, dt * 26);
-          const sp = smoothPuckRef.current;
-          let px = view.puck.x;
-          let py = view.puck.y;
-          if (sp && Math.hypot(view.puck.x - sp.x, view.puck.y - sp.y) < 90) {
-            px = sp.x + (view.puck.x - sp.x) * k;
-            py = sp.y + (view.puck.y - sp.y) * k;
-          }
-          smoothPuckRef.current = { x: px, y: py };
-
-          particlesRef.current.trailDot(px, py, '#FFFFFF', 7, 0.14);
-          particlesRef.current.update(dt);
-          particlesRef.current.render(ctx);
-
-          for (const m of view.mallets) {
-            const sm = smoothMalletsRef.current[m.id];
-            let mx = m.x;
-            let my = m.y;
-            if (sm && Math.hypot(m.x - sm.x, m.y - sm.y) < 90) {
-              mx = sm.x + (m.x - sm.x) * k;
-              my = sm.y + (m.y - sm.y) * k;
-            }
-            smoothMalletsRef.current[m.id] = { x: mx, y: my };
-
-            ctx.fillStyle = m.color;
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={280}
+          logicalHeight={360}
+          className="rounded-3xl border-2 border-cyan-400/50 bg-[#080F1E]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 280 / 360))',
+            height: 'min(100cqh, calc(100cqw * 360 / 280))',
+          }}
+          onPointerDown={(e) => { draggingRef.current = true; sendPointer(e); }}
+          onPointerMove={(e) => { if (draggingRef.current) sendPointer(e); }}
+          onPointerUp={() => { draggingRef.current = false; }}
+          onPointerCancel={() => { draggingRef.current = false; }}
+          onFrame={({ ctx, width, height, dt }) => {
+            ctx.clearRect(0, 0, width, height);
+            ctx.strokeStyle = 'rgba(34,211,238,0.28)';
+            ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.arc(mx, my, 20, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 3;
+            ctx.moveTo(0, height / 2);
+            ctx.lineTo(width, height / 2);
             ctx.stroke();
-          }
-
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(px, py, 12, 0, Math.PI * 2);
-          ctx.fill();
-
-          if (view.scorePauseMs > 0 && view.scoreOverlay) {
-            ctx.fillStyle = 'rgba(11,14,20,0.68)';
-            ctx.fillRect(0, 0, width, height);
-            ctx.fillStyle = '#22D3EE';
-            ctx.font = '900 22px ui-sans-serif, system-ui';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(view.scoreOverlay, width / 2, height / 2 - 14);
+            ctx.beginPath();
+            ctx.arc(width / 2, height / 2, 42, 0, Math.PI * 2);
+            ctx.stroke();
+            // Clear, slightly wider goal mouths matching physics slot (80..W-80)
+            ctx.fillStyle = 'rgba(244,63,94,0.55)';
+            ctx.fillRect(80, 0, 120, 10);
+            ctx.fillStyle = 'rgba(34,211,238,0.55)';
+            ctx.fillRect(80, height - 10, 120, 10);
             ctx.fillStyle = '#FFFFFF';
-            ctx.font = '900 18px ui-monospace, monospace';
-            ctx.fillText(`${view.scores[0]} — ${view.scores[1]}`, width / 2, height / 2 + 16);
-            ctx.fillStyle = 'rgba(255,255,255,0.2)';
-            ctx.fillRect(width / 2 - 70, height / 2 + 38, 140, 5);
-            ctx.fillStyle = '#22D3EE';
-            ctx.fillRect(width / 2 - 70, height / 2 + 38, 140 * Math.min(1, view.scorePauseMs / 2800), 5);
-          }
-        }}
-      />
+            ctx.fillRect(78, 0, 4, 14);
+            ctx.fillRect(width - 82, 0, 4, 14);
+            ctx.fillRect(78, height - 14, 4, 14);
+            ctx.fillRect(width - 82, height - 14, 4, 14);
+
+            const k = Math.min(1, dt * 26);
+            const sp = smoothPuckRef.current;
+            let px = view.puck.x;
+            let py = view.puck.y;
+            if (sp && Math.hypot(view.puck.x - sp.x, view.puck.y - sp.y) < 90) {
+              px = sp.x + (view.puck.x - sp.x) * k;
+              py = sp.y + (view.puck.y - sp.y) * k;
+            }
+            smoothPuckRef.current = { x: px, y: py };
+
+            particlesRef.current.trailDot(px, py, '#FFFFFF', 7, 0.14);
+            particlesRef.current.update(dt);
+            particlesRef.current.render(ctx);
+
+            for (const m of view.mallets) {
+              const sm = smoothMalletsRef.current[m.id];
+              let mx = m.x;
+              let my = m.y;
+              if (sm && Math.hypot(m.x - sm.x, m.y - sm.y) < 90) {
+                mx = sm.x + (m.x - sm.x) * k;
+                my = sm.y + (m.y - sm.y) * k;
+              }
+              smoothMalletsRef.current[m.id] = { x: mx, y: my };
+
+              ctx.fillStyle = m.color;
+              ctx.beginPath();
+              ctx.arc(mx, my, 20, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = 3;
+              ctx.stroke();
+            }
+
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(px, py, 12, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (view.scorePauseMs > 0 && view.scoreOverlay) {
+              ctx.fillStyle = 'rgba(11,14,20,0.68)';
+              ctx.fillRect(0, 0, width, height);
+              ctx.fillStyle = '#22D3EE';
+              ctx.font = '900 22px ui-sans-serif, system-ui';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(view.scoreOverlay, width / 2, height / 2 - 14);
+              ctx.fillStyle = '#FFFFFF';
+              ctx.font = '900 18px ui-monospace, monospace';
+              ctx.fillText(`${view.scores[0]} — ${view.scores[1]}`, width / 2, height / 2 + 16);
+              ctx.fillStyle = 'rgba(255,255,255,0.2)';
+              ctx.fillRect(width / 2 - 70, height / 2 + 38, 140, 5);
+              ctx.fillStyle = '#22D3EE';
+              ctx.fillRect(width / 2 - 70, height / 2 + 38, 140 * Math.min(1, view.scorePauseMs / 2200), 5);
+            }
+          }}
+        />
+      </div>
     </div>
   );
 };

@@ -206,26 +206,30 @@ const ShadowLiveBoard: React.FC<
   const cdLabel = (ms: number) => (ms > 0 ? `${Math.ceil(ms / 1000)}s` : 'RDY');
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2 px-2.5 pb-4 w-full max-w-xl mx-auto">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2.5 pb-2 w-full max-w-2xl mx-auto">
       {/* Compact Role / Timer / Alive HUD */}
-      <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/80 px-3 py-1.5 flex items-center justify-between text-xs font-bold">
+      <div className="w-full rounded-2xl border border-white/[0.08] bg-[#242636] px-3 py-1.5 flex items-center justify-between text-xs font-bold shrink-0">
         <span className={isSeeker ? 'text-rose-300' : 'text-cyan-300'}>
           {isSeeker ? '🔦 SEEKER' : me?.caught ? '💀 CAUGHT' : '🫥 HIDER'}
         </span>
-        <span className="font-mono text-amber-300">
+        <span className="font-mono text-amber-300 tabular-nums">
           ⏱ {secsLeft}s
         </span>
-        <span className="text-emerald-300">
+        <span className="text-emerald-300 tabular-nums">
           {aliveHiders} hiding
         </span>
       </div>
 
       {/* Live 2D Top-Down Stealth Arena */}
-      <ArcadeCanvas
-        logicalWidth={ARENA_W}
-        logicalHeight={ARENA_H}
-        className="w-full rounded-3xl border-2 border-slate-700 bg-[#0B101A]"
-        style={{ aspectRatio: `${ARENA_W} / ${ARENA_H}` }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={ARENA_W}
+          logicalHeight={ARENA_H}
+          className="rounded-3xl border-2 border-white/[0.12] bg-[#0B101A]"
+          style={{
+            width: `min(100cqw, calc(100cqh * ${ARENA_W} / ${ARENA_H}))`,
+            height: `min(100cqh, calc(100cqw * ${ARENA_H} / ${ARENA_W}))`,
+          }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
@@ -360,10 +364,11 @@ const ShadowLiveBoard: React.FC<
           }
         }}
       />
+      </div>
 
       {/* Ability Buttons */}
       {view.config.abilitiesEnabled && me && !me.caught && !view.winnerId && (
-        <div className={`grid gap-1.5 w-full ${isSeeker ? 'grid-cols-3' : 'grid-cols-4'}`}>
+        <div className={`grid gap-1.5 w-full shrink-0 ${isSeeker ? 'grid-cols-3' : 'grid-cols-4'}`}>
           <button
             type="button"
             disabled={me.dashCdMs > 0}

@@ -70,9 +70,9 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
   }, [isMyTurn, highlightedTooth, dispatch]);
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
       <div
-        className={`w-full rounded-2xl border px-3 py-2 text-center text-xs font-black transition ${
+        className={`w-full shrink-0 rounded-2xl border px-3 py-2 text-center text-xs font-black transition ${
           snapAnim
             ? 'border-rose-400 bg-rose-500/30 text-rose-100 scale-105'
             : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-100'
@@ -82,11 +82,15 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
       </div>
 
       {/* Top-down rotating Crocodile Canvas */}
-      <ArcadeCanvas
-        logicalWidth={300}
-        logicalHeight={200}
-        className="w-full max-w-[320px] rounded-3xl border border-emerald-500/35 bg-[#081C15]"
-        style={{ aspectRatio: '300 / 200' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={300}
+          logicalHeight={200}
+          className="rounded-3xl border border-emerald-500/35 bg-[#081C15]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 300 / 200))',
+            height: 'min(100cqh, calc(100cqw * 200 / 300))',
+          }}
         onFrame={({ ctx, width, height, dt }) => {
           hitStopRef.current.update(dt);
           const cx = width / 2;
@@ -148,9 +152,10 @@ const CrocBoard: React.FC<GameBoardProps<ReturnType<typeof projectCroc>, CrocAct
           ctx.restore();
         }}
       />
+      </div>
 
       {/* 12 Interactive Lower-Jaw Teeth */}
-      <div className="w-full glass-panel rounded-3xl p-3 space-y-2 border border-emerald-500/35">
+      <div className="w-full shrink-0 glass-panel rounded-3xl p-3 space-y-2 border border-emerald-500/35">
         <div className="grid grid-cols-6 gap-1.5">
           {Array.from({ length: view.teethCount }, (_, idx) => {
             const pressed = view.pressedTeeth.includes(idx);

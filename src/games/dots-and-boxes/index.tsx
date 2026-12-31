@@ -59,9 +59,9 @@ const DotsBoard: React.FC<GameBoardProps<DotsState, DotsAction>> = ({
   const dim = n * step + pad * 2;
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-3 w-full max-w-md mx-auto px-3 pb-4">
+    <div className="flex flex-1 min-h-0 flex-col items-center justify-between gap-2 w-full max-w-lg mx-auto px-2 pb-2 overflow-hidden">
       <div
-        className="w-full rounded-2xl border px-3.5 py-2 flex items-center justify-between text-xs font-bold"
+        className="w-full shrink-0 rounded-2xl border px-3.5 py-2 flex items-center justify-between text-xs font-bold"
         style={{
           borderColor: `${active?.color || '#10B981'}66`,
           backgroundColor: `${active?.color || '#10B981'}14`,
@@ -79,7 +79,7 @@ const DotsBoard: React.FC<GameBoardProps<DotsState, DotsAction>> = ({
         </span>
       </div>
 
-      <div className="flex flex-wrap justify-center gap-1.5">
+      <div className="flex flex-wrap justify-center gap-1.5 shrink-0">
         {view.players.map((p) => (
           <div
             key={p.id}
@@ -92,8 +92,12 @@ const DotsBoard: React.FC<GameBoardProps<DotsState, DotsAction>> = ({
         ))}
       </div>
 
-      <div className="glass-panel rounded-2xl p-2 w-full flex justify-center">
-        <svg viewBox={`0 0 ${dim} ${dim}`} className="w-full max-w-[380px] touch-manipulation select-none">
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <div
+          className="glass-panel rounded-2xl p-2 flex items-center justify-center"
+          style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
+        >
+          <svg viewBox={`0 0 ${dim} ${dim}`} className="w-full h-full touch-manipulation select-none">
           {/* Boxes */}
           {view.boxes.map((row, r) =>
             row.map((ownerId, c) => {
@@ -217,6 +221,7 @@ const DotsBoard: React.FC<GameBoardProps<DotsState, DotsAction>> = ({
             ))
           )}
         </svg>
+        </div>
       </div>
     </div>
   );

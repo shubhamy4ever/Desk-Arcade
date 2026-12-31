@@ -102,8 +102,8 @@ const GrabFishBoard: React.FC<GameBoardProps<GrabFishState, GrabFishAction>> = (
   const isNormal = view.phase === 'active' && view.currentFish === 'normal';
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full shrink-0">
         {view.players.map((p) => (
           <div
             key={p.id}
@@ -122,7 +122,7 @@ const GrabFishBoard: React.FC<GameBoardProps<GrabFishState, GrabFishAction>> = (
 
       {/* Minimal live cue only — zero post-catch event banners or popups */}
       <div
-        className={`w-full rounded-2xl border px-3 py-1.5 text-center text-xs font-black ${
+        className={`w-full shrink-0 rounded-2xl border px-3 py-1.5 text-center text-xs font-black ${
           isBomb
             ? 'border-rose-400 bg-rose-500/20 text-rose-200'
             : isNormal
@@ -137,11 +137,15 @@ const GrabFishBoard: React.FC<GameBoardProps<GrabFishState, GrabFishAction>> = (
             : 'Ready…'}
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={300}
-        className="w-full max-w-[330px] rounded-3xl border-4 border-amber-900 bg-[#082032] cursor-pointer"
-        style={{ aspectRatio: '320 / 300' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={320}
+          logicalHeight={300}
+          className="rounded-3xl border-4 border-amber-900 bg-[#082032] cursor-pointer"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 320 / 300))',
+            height: 'min(100cqh, calc(100cqw * 300 / 320))',
+          }}
         onClick={handlePaw}
         onFrame={({ ctx, width, height, dt, elapsed }) => {
           ctx.clearRect(0, 0, width, height);
@@ -246,12 +250,13 @@ const GrabFishBoard: React.FC<GameBoardProps<GrabFishState, GrabFishAction>> = (
           ctx.restore();
         }}
       />
+      </div>
 
       <button
         type="button"
         disabled={Boolean(view.winnerId) || stunned}
         onClick={handlePaw}
-        className={`w-full rounded-2xl py-4 text-base font-black transition active:scale-[0.98] cursor-pointer disabled:opacity-60 ${
+        className={`w-full shrink-0 rounded-2xl py-4 text-base font-black transition active:scale-[0.98] cursor-pointer disabled:opacity-60 ${
           stunned
             ? 'bg-rose-950 border-2 border-rose-500 text-rose-200'
             : isBomb

@@ -127,14 +127,14 @@ const PenFightBoard: React.FC<GameBoardProps<PenFightState, PenFightAction>> = (
   };
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-2.5 w-full max-w-md mx-auto px-3 pb-4">
-      <div className="glass-panel rounded-2xl px-3.5 py-2 w-full text-xs font-bold text-center" style={{ color: active?.color || '#F59E0B' }}>
+    <div className="flex flex-1 min-h-0 flex-col items-center justify-between gap-2 w-full max-w-lg mx-auto px-2 pb-2 overflow-hidden">
+      <div className="glass-panel rounded-2xl px-3.5 py-2 w-full text-xs font-bold text-center shrink-0" style={{ color: active?.color || '#F59E0B' }}>
         {animating ? 'Sliding...' : isMyTurn ? 'Drag back & release to flick your pen!' : view.lastBanner}
       </div>
 
       {/* Pen Weight Class Picker */}
       {me && !view.winnerId && (
-        <div className="flex gap-1.5 w-full">
+        <div className="flex gap-1.5 w-full shrink-0">
           {(['ballpoint', 'gel', 'metal'] as PenClass[]).map((cls) => (
             <button
               key={cls}
@@ -152,10 +152,17 @@ const PenFightBoard: React.FC<GameBoardProps<PenFightState, PenFightAction>> = (
         </div>
       )}
 
-      <div className="glass-panel rounded-3xl p-2 w-full flex justify-center">
-        <svg
-          viewBox={`0 0 ${DESK_W} ${DESK_H}`}
-          className="w-full max-w-[340px] rounded-2xl border-4 border-amber-900/60 bg-gradient-to-br from-[#3B2A1E] to-[#271B12] touch-none select-none cursor-crosshair"
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <div
+          className="glass-panel rounded-3xl p-2 flex items-center justify-center"
+          style={{
+            width: `min(100cqw, calc(100cqh * ${DESK_W} / ${DESK_H}))`,
+            height: `min(100cqh, calc(100cqw * ${DESK_H} / ${DESK_W}))`,
+          }}
+        >
+          <svg
+            viewBox={`0 0 ${DESK_W} ${DESK_H}`}
+            className="w-full h-full rounded-2xl border-4 border-amber-900/60 bg-gradient-to-br from-[#3B2A1E] to-[#271B12] touch-none select-none cursor-crosshair"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -190,6 +197,7 @@ const PenFightBoard: React.FC<GameBoardProps<PenFightState, PenFightAction>> = (
             </g>
           ))}
         </svg>
+        </div>
       </div>
     </div>
   );

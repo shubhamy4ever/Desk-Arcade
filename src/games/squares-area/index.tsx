@@ -132,8 +132,8 @@ const SquaresBoard: React.FC<
       : null;
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="flex flex-wrap gap-1.5 justify-center w-full">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="flex flex-wrap gap-1.5 justify-center w-full shrink-0">
         {view.players.map((p) => (
           <div
             key={p.id}
@@ -163,10 +163,12 @@ const SquaresBoard: React.FC<
       </div>
 
       {/* 400x400 HiDPI Procedural Polygon Canvas */}
-      <ArcadeCanvas
-        logicalWidth={400}
-        logicalHeight={400}
-        className="w-full max-w-[330px] aspect-square rounded-3xl border-2 border-slate-700 bg-slate-950"
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={400}
+          logicalHeight={400}
+          className="rounded-3xl border-2 border-slate-700 bg-slate-950"
+          style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
         onFrame={({ ctx }) => {
           ctx.clearRect(0, 0, 400, 400);
           view.layout.polygons.forEach((poly, idx) => {
@@ -203,6 +205,7 @@ const SquaresBoard: React.FC<
           });
         }}
       />
+      </div>
 
       {/* Ranked Percentage Breakdown during Reveal/Finished */}
       {rankedReveal && (
@@ -236,7 +239,7 @@ const SquaresBoard: React.FC<
 
       {/* 4 Colour Choice Buttons */}
       {view.phase === 'guessing' && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full shrink-0">
           {REGION_NAMES.map((name, idx) => {
             const picked = view.myPick === idx;
             return (

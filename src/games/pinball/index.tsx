@@ -68,8 +68,8 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
   }, [dispatch]);
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full shrink-0">
         {view.players.map((p) => (
           <div
             key={p.id}
@@ -86,12 +86,14 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
         ))}
       </div>
 
-      <div className="text-xs font-bold text-amber-200 text-center">{view.lastBanner}</div>
+      <div className="text-xs font-bold text-amber-200 text-center shrink-0">{view.lastBanner}</div>
 
-      <ArcadeCanvas
-        logicalWidth={300}
-        logicalHeight={300}
-        className="w-full max-w-[320px] aspect-square rounded-3xl border-2 border-fuchsia-500/50 bg-[#0D0B1B]"
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={300}
+          logicalHeight={300}
+          className="rounded-3xl border-2 border-fuchsia-500/50 bg-[#0D0B1B]"
+          style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
         onFrame={({ ctx, width, height, dt }) => {
           ctx.clearRect(0, 0, width, height);
           view.bumpers.forEach((b, idx) => {
@@ -148,6 +150,7 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
           }
         }}
       />
+      </div>
 
       <button
         type="button"
@@ -155,7 +158,7 @@ const PinballBoard: React.FC<GameBoardProps<PinballState, PinballAction>> = ({
         onPointerDown={(e) => { e.preventDefault(); playSfx('bounce'); dispatch({ type: 'FLIP_DOWN' }); }}
         onPointerUp={(e) => { e.preventDefault(); dispatch({ type: 'FLIP_UP' }); }}
         onPointerCancel={() => dispatch({ type: 'FLIP_UP' })}
-        className="w-full rounded-2xl bg-fuchsia-500 hover:bg-fuchsia-400 active:scale-[0.98] py-5 text-lg font-black text-white select-none touch-none cursor-pointer"
+        className="w-full shrink-0 rounded-2xl bg-fuchsia-500 hover:bg-fuchsia-400 active:scale-[0.98] py-4 sm:py-5 text-lg font-black text-white select-none touch-none cursor-pointer"
       >
         ⚡ HOLD TO FLIP! <kbd className="hidden sm:inline ml-2 rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
       </button>

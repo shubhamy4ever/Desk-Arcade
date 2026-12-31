@@ -106,33 +106,36 @@ function stepAirHockey(state: AirHockeyState, dtMs: number): AirHockeyState {
       }
     }
 
-    const inSlot = puck.x >= 88 && puck.x <= W - 88;
-    if (puck.y < 10 && inSlot) {
-      scores[0] += 1;
-      lastGoalSeq = seq;
-      const scorer = state.mallets.find((m) => m.team === 0)?.nickname ?? 'Bottom';
-      banner = `🥅 ${scorer} scores! (${scores[0]}–${scores[1]})`;
-      puck.x = W / 2; puck.y = H / 2; puck.vx = (Math.random() - 0.5) * 160; puck.vy = 190; puck.stuckMs = 0;
-      if (scores[0] >= state.config.targetGoals) {
-        winnerId = state.mallets.find((m) => m.team === 0)?.id ?? state.mallets[0].id;
-      } else {
-        scorePauseMs = 2800;
-        scoreOverlay = `GOAL! ${scorer.toUpperCase()}`;
+    const inSlot = puck.x >= 80 && puck.x <= W - 80;
+    if (inSlot) {
+      if (puck.y < 12) {
+        scores[0] += 1;
+        lastGoalSeq = seq;
+        const scorer = state.mallets.find((m) => m.team === 0)?.nickname ?? 'Bottom';
+        banner = `🥅 ${scorer} scores! (${scores[0]}–${scores[1]})`;
+        puck.x = W / 2; puck.y = H / 2; puck.vx = (Math.random() - 0.5) * 160; puck.vy = 190; puck.stuckMs = 0;
+        if (scores[0] >= state.config.targetGoals) {
+          winnerId = state.mallets.find((m) => m.team === 0)?.id ?? state.mallets[0].id;
+        } else {
+          scorePauseMs = 2200;
+          scoreOverlay = `GOAL! ${scorer.toUpperCase()}`;
+        }
+        break;
+      } else if (puck.y > H - 12) {
+        scores[1] += 1;
+        lastGoalSeq = seq;
+        const scorer = state.mallets.find((m) => m.team === 1)?.nickname ?? 'Top';
+        banner = `🥅 ${scorer} scores! (${scores[0]}–${scores[1]})`;
+        puck.x = W / 2; puck.y = H / 2; puck.vx = (Math.random() - 0.5) * 160; puck.vy = -190; puck.stuckMs = 0;
+        if (scores[1] >= state.config.targetGoals) {
+          winnerId = state.mallets.find((m) => m.team === 1)?.id ?? state.mallets[0].id;
+        } else {
+          scorePauseMs = 2200;
+          scoreOverlay = `GOAL! ${scorer.toUpperCase()}`;
+        }
+        break;
       }
-      break;
-    } else if (puck.y > H - 10 && inSlot) {
-      scores[1] += 1;
-      lastGoalSeq = seq;
-      const scorer = state.mallets.find((m) => m.team === 1)?.nickname ?? 'Top';
-      banner = `🥅 ${scorer} scores! (${scores[0]}–${scores[1]})`;
-      puck.x = W / 2; puck.y = H / 2; puck.vx = (Math.random() - 0.5) * 160; puck.vy = -190; puck.stuckMs = 0;
-      if (scores[1] >= state.config.targetGoals) {
-        winnerId = state.mallets.find((m) => m.team === 1)?.id ?? state.mallets[0].id;
-      } else {
-        scorePauseMs = 2800;
-        scoreOverlay = `GOAL! ${scorer.toUpperCase()}`;
-      }
-      break;
+      // Inside goal mouth — let puck pass smoothly past y=14 / H-14 so it scores cleanly!
     } else {
       if (puck.y < 14) { puck.y = 14; puck.vy = Math.abs(puck.vy) * 0.94; }
       if (puck.y > H - 14) { puck.y = H - 14; puck.vy = -Math.abs(puck.vy) * 0.94; }

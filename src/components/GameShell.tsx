@@ -315,7 +315,7 @@ export const GameShell: React.FC<GameShellProps> = ({
   }, [isMatchOver, active?.startedAt]);
 
   return (
-    <div className="min-h-full w-full flex flex-col bg-[#1A1B26] safe-area-pad">
+    <div className="h-[100dvh] max-h-[100dvh] w-full flex flex-col overflow-hidden bg-[#1A1B26] safe-area-pad">
       {/* Compact Top Bar — warm tabletop chrome fitting cleanly on 360px phones */}
       <header className="relative flex items-center justify-between gap-1.5 px-2 py-2 border-b border-white/[0.08] bg-[#242636] sticky top-0 z-30">
         <div className="flex items-center gap-1 min-w-0 flex-1">
@@ -621,8 +621,8 @@ export const GameShell: React.FC<GameShellProps> = ({
         </div>
       )}
 
-      {/* Active Game Board (with Pass & Play Privacy Curtain & Final-Move Preview!) */}
-      <main className={`flex-1 flex flex-col pt-3 ${isMatchOver ? 'pb-28' : ''}`}>
+      {/* Active Game Board — fills remaining full viewport height with controls anchored at bottom */}
+      <main className="flex-1 min-h-0 flex flex-col overflow-y-auto pt-2 pb-1">
         {needsHandoff && activeHandoffPlayer ? (
           <div key={`handoff_${activeHandoffPlayer.playerId}`} className="flex-1 flex flex-col items-center justify-center px-6 text-center gap-4 animate-pop-in">
             <div

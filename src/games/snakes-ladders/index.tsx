@@ -49,8 +49,8 @@ const SnakesBoard: React.FC<GameBoardProps<SnakesState, SnakesAction>> = ({
   const squares = Array.from({ length: 100 }, (_, i) => i + 1);
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-2.5 w-full max-w-md mx-auto px-2 pb-4 overflow-y-auto">
-      <div className="glass-panel rounded-2xl px-3.5 py-2.5 w-full flex items-center justify-between gap-2">
+    <div className="flex flex-1 min-h-0 flex-col items-center justify-between gap-2 w-full max-w-lg mx-auto px-2 pb-2 overflow-hidden">
+      <div className="glass-panel rounded-2xl px-3.5 py-2 w-full flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
           <div className="text-xs font-black truncate" style={{ color: active?.color || '#10B981' }}>
             {isMyTurn ? 'YOUR TURN — Roll!' : `${active?.emoji ?? ''} ${active?.nickname ?? ''}'s turn`}
@@ -66,8 +66,12 @@ const SnakesBoard: React.FC<GameBoardProps<SnakesState, SnakesAction>> = ({
       </div>
 
       {/* Rich SVG Board with REAL Curved Snakes & Wooden Ladders */}
-      <div className="glass-panel rounded-3xl p-1.5 w-full flex justify-center">
-        <svg viewBox={`0 0 ${BOARD_PX} ${BOARD_PX}`} className="w-full max-w-[360px] rounded-2xl bg-[#0F172A] select-none">
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <div
+          className="glass-panel rounded-3xl p-1.5 flex items-center justify-center"
+          style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
+        >
+          <svg viewBox={`0 0 ${BOARD_PX} ${BOARD_PX}`} className="w-full h-full rounded-2xl bg-[#0F172A] select-none">
           {/* Checkerboard Tiles */}
           {squares.map((num) => {
             const [cx, cy] = squareCenter(num);
@@ -164,27 +168,30 @@ const SnakesBoard: React.FC<GameBoardProps<SnakesState, SnakesAction>> = ({
             );
           })}
         </svg>
+        </div>
       </div>
 
-      {/* Player Positions Strip */}
-      <div className="flex flex-wrap justify-center gap-1.5">
-        {view.players.map((p) => (
-          <div key={p.id} className="rounded-full border border-slate-800 bg-slate-900/75 px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: p.color }}>
-            {p.emoji} {p.nickname}: <span className="font-mono text-white">{p.pos}</span>
-            {p.hasShield ? ' 🛡️' : ''}
-          </div>
-        ))}
-      </div>
+      {/* Pinned Player Positions Strip + Roll Control */}
+      <div className="w-full shrink-0 space-y-1.5">
+        <div className="flex flex-wrap justify-center gap-1.5">
+          {view.players.map((p) => (
+            <div key={p.id} className="rounded-full border border-slate-800 bg-slate-900/75 px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: p.color }}>
+              {p.emoji} {p.nickname}: <span className="font-mono text-white">{p.pos}</span>
+              {p.hasShield ? ' 🛡️' : ''}
+            </div>
+          ))}
+        </div>
 
-      {isMyTurn && (
-        <button
-          type="button"
-          onClick={() => dispatch({ type: 'ROLL' })}
-          className="w-full rounded-2xl bg-emerald-400 hover:bg-emerald-300 py-3.5 text-sm font-black text-slate-950 cursor-pointer active:scale-[0.98] transition"
-        >
-          🎲 Roll Die
-        </button>
-      )}
+        {isMyTurn && (
+          <button
+            type="button"
+            onClick={() => dispatch({ type: 'ROLL' })}
+            className="w-full rounded-2xl btn-3d-coral py-3 text-sm cursor-pointer"
+          >
+            🎲 Roll Die
+          </button>
+        )}
+      </div>
     </div>
   );
 };

@@ -28,10 +28,27 @@ describe('Stage 4 Sports & Tabletop (#70–#76)', () => {
     expect(s.players[0].sprinting).toBe(true);
   });
 
-  it('air-hockey clamps mallet inside player half', () => {
+  it('air-hockey clamps mallet inside player half and scores goals cleanly in both slots', () => {
     let s = createInitialAirHockeyState(PLAYERS);
     s = reduceAirHockey(s, { type: 'MOVE_MALLET', x: 140, y: 10 }, 'p1').state;
     expect(s.mallets[0].y).toBeGreaterThanOrEqual(198);
+
+    // Top goal (scores for bottom player / team 0)
+    let topShot = {
+      ...createInitialAirHockeyState(PLAYERS),
+      puck: { x: 140, y: 18, vx: 0, vy: -240, stuckMs: 0 },
+    };
+    topShot = reduceAirHockey(topShot, { type: 'STEP_SIM', dtMs: 50 }, 'p1').state;
+    expect(topShot.scores[0]).toBe(1);
+    expect(topShot.lastGoalSeq).toBeGreaterThan(0);
+
+    // Bottom goal (scores for top player / team 1)
+    let botShot = {
+      ...createInitialAirHockeyState(PLAYERS),
+      puck: { x: 140, y: 342, vx: 0, vy: 240, stuckMs: 0 },
+    };
+    botShot = reduceAirHockey(botShot, { type: 'STEP_SIM', dtMs: 50 }, 'p1').state;
+    expect(botShot.scores[1]).toBe(1);
   });
 
   it('pool-billiards builds 8-ball-7 desk rack and shoots cue ball', () => {

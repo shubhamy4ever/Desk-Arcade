@@ -119,8 +119,8 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
   const shrinking = view.simTimeMs > 22000;
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full shrink-0">
         {view.wrestlers.map((w) => (
           <div
             key={w.id}
@@ -137,14 +137,16 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
         ))}
       </div>
 
-      <div className="w-full rounded-2xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-center text-xs font-bold text-amber-100">
+      <div className="w-full shrink-0 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-center text-xs font-bold text-amber-100">
         Round {view.round} {shrinking ? '· ⚠️ RING SHRINKING!' : ''} · {view.lastBanner}
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={320}
-        className="w-full max-w-[330px] aspect-square rounded-3xl border border-amber-500/40 bg-[#1A130D]"
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={320}
+          logicalHeight={320}
+          className="rounded-3xl border border-amber-500/40 bg-[#1A130D]"
+          style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
         onFrame={({ ctx, width, height, dt }) => {
           hitStopRef.current.update(dt);
           ctx.clearRect(0, 0, width, height);
@@ -223,6 +225,7 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
           ctx.restore();
         }}
       />
+      </div>
 
       <button
         type="button"
@@ -237,7 +240,7 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
           dispatch({ type: 'CHARGE_UP' });
         }}
         onPointerCancel={() => dispatch({ type: 'CHARGE_UP' })}
-        className="w-full rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] py-5 text-lg font-black text-slate-950 select-none touch-none cursor-pointer"
+        className="w-full shrink-0 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] py-4 sm:py-5 text-lg font-black text-slate-950 select-none touch-none cursor-pointer"
       >
         💪 HOLD TO CHARGE! <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
       </button>

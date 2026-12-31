@@ -50,18 +50,22 @@ const BallPushBoard: React.FC<GameBoardProps<BallPushState, BallPushAction>> = (
   };
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-md mx-auto">
-      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-lg mx-auto overflow-hidden">
+      <div className="w-full shrink-0 glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono">
         <span className="text-cyan-300">BOT {view.scores[0]}</span>
         <span className="text-[11px] text-slate-400">FIRST TO {view.targetGoals}</span>
         <span className="text-rose-300">{view.scores[1]} TOP</span>
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={280}
-        logicalHeight={340}
-        className="w-full max-w-[300px] rounded-3xl border-2 border-emerald-500/40 bg-[#0B111A]"
-        style={{ aspectRatio: '280 / 340' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={280}
+          logicalHeight={340}
+          className="rounded-3xl border-2 border-emerald-500/40 bg-[#0B111A]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 280 / 340))',
+            height: 'min(100cqh, calc(100cqw * 340 / 280))',
+          }}
         onFrame={({ ctx, width, height, dt }) => {
           const k = Math.min(1, dt * 22);
           const sb = smoothBallRef.current;
@@ -129,13 +133,14 @@ const BallPushBoard: React.FC<GameBoardProps<BallPushState, BallPushAction>> = (
           }
         }}
       />
+      </div>
 
       <button
         type="button"
         disabled={Boolean(view.winnerId)}
         onPointerDown={(e) => { e.preventDefault(); onFireDown(); }}
         onPointerUp={(e) => { e.preventDefault(); onFireUp(); }}
-        className="w-full rounded-2xl bg-emerald-400 hover:bg-emerald-300 active:scale-[0.97] py-5 text-base font-black text-slate-950 select-none touch-none cursor-pointer"
+        className="w-full shrink-0 rounded-2xl bg-emerald-400 hover:bg-emerald-300 active:scale-[0.97] py-4 sm:py-5 text-base font-black text-slate-950 select-none touch-none cursor-pointer"
       >
         🔮 TAP TO FIRE (HOLD 0.6s = POWER ORB!)
       </button>

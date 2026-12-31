@@ -96,8 +96,8 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
   const secsLeft = Math.max(0, Math.ceil((view.timeLimitMs - view.simTimeMs) / 1000));
 
   return (
-    <div className="flex-1 flex flex-col items-center gap-2.5 px-3 pb-4 w-full max-w-lg mx-auto">
-      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-2 px-2 pb-2 w-full max-w-xl mx-auto">
+      <div className="w-full glass-panel rounded-2xl px-4 py-2 flex items-center justify-between text-base font-black font-mono shrink-0">
         <span className="text-cyan-300">L {view.scores[0]}</span>
         <span className="text-[11px] text-slate-400">
           {view.simTimeMs >= view.timeLimitMs ? 'GOLDEN GOAL' : `⏱ ${secsLeft}s`} · TO {view.config.targetGoals}
@@ -105,11 +105,15 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
         <span className="text-rose-300">{view.scores[1]} R</span>
       </div>
 
-      <ArcadeCanvas
-        logicalWidth={320}
-        logicalHeight={220}
-        className="w-full rounded-3xl border-2 border-emerald-500/50 bg-[#072B1F]"
-        style={{ aspectRatio: '320 / 220' }}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
+        <ArcadeCanvas
+          logicalWidth={320}
+          logicalHeight={220}
+          className="rounded-3xl border-2 border-emerald-500/50 bg-[#072B1F]"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 320 / 220))',
+            height: 'min(100cqh, calc(100cqw * 220 / 320))',
+          }}
         onFrame={({ ctx, width, height, dt }) => {
           ctx.clearRect(0, 0, width, height);
           // Striped pitch
@@ -203,6 +207,7 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
           }
         }}
       />
+      </div>
 
       <button
         type="button"
@@ -210,7 +215,7 @@ const FootballBoard: React.FC<GameBoardProps<FootballState, FootballAction>> = (
         onPointerDown={(e) => { e.preventDefault(); playSfx('hit'); dispatch({ type: 'SPRINT_DOWN' }); }}
         onPointerUp={(e) => { e.preventDefault(); dispatch({ type: 'SPRINT_UP' }); }}
         onPointerCancel={() => dispatch({ type: 'SPRINT_UP' })}
-        className="w-full rounded-2xl bg-emerald-400 hover:bg-emerald-300 active:scale-[0.98] py-5 text-lg font-black text-slate-950 select-none touch-none cursor-pointer"
+        className="w-full shrink-0 rounded-2xl bg-emerald-400 hover:bg-emerald-300 active:scale-[0.98] py-4 sm:py-5 text-lg font-black text-slate-950 select-none touch-none cursor-pointer"
       >
         ⚽ HOLD TO SPRINT &amp; KICK! <kbd className="hidden sm:inline ml-2 rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-mono">SPACE</kbd>
       </button>
