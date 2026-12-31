@@ -1,13 +1,18 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export type PingPongTableSize = 'auto' | 'standard' | 'large';
+
 export interface PingPongConfig {
   targetPts: 5 | 7;
+  tableSize?: PingPongTableSize;
 }
 
-export const DEFAULT_PING_PONG_CONFIG: PingPongConfig = { targetPts: 7 };
+export const DEFAULT_PING_PONG_CONFIG: PingPongConfig = { targetPts: 7, tableSize: 'auto' };
 
 export interface PingPongState {
   config: PingPongConfig;
+  tableW: number;
+  tableH: number;
   ball: { x: number; y: number; vx: number; vy: number };
   paddles: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; x: number }>;
   scores: [number, number];
@@ -29,19 +34,27 @@ const PADDLE_W = 64;
 
 export function createInitialPingPongState(
   roomPlayers: RoomPlayer[],
-  config: PingPongConfig = DEFAULT_PING_PONG_CONFIG
+  config: Partial<PingPongConfig> = DEFAULT_PING_PONG_CONFIG
 ): PingPongState {
-  const safe: PingPongConfig = { targetPts: config?.targetPts === 5 ? 5 : 7 };
+  const tableSize: PingPongTableSize =
+    config?.tableSize === 'standard' || config?.tableSize === 'large' ? config.tableSize : 'auto';
+  const safe: PingPongConfig = { targetPts: config?.targetPts === 5 ? 5 : 7, tableSize };
+  const list = roomPlayers.slice(0, 4);
+  const useLarge = tableSize === 'large' || (tableSize === 'auto' && list.length >= 3);
+  const tableW = useLarge ? 380 : W;
+  const tableH = useLarge ? 420 : H;
   return {
     config: safe,
-    ball: { x: W / 2, y: H / 2, vx: 135, vy: 185 },
-    paddles: roomPlayers.slice(0, 4).map((p, i) => ({
+    tableW,
+    tableH,
+    ball: { x: tableW / 2, y: tableH / 2, vx: 135, vy: 185 },
+    paddles: list.map((p, i) => ({
       id: p.playerId,
       nickname: p.nickname,
       color: p.color,
       emoji: p.emoji,
       team: (i % 2) as 0 | 1,
-      x: W / 2,
+      x: tableW / 2 + (i >= 2 ? (i % 2 === 0 ? -56 : 56) : 0),
     })),
     scores: [0, 0],
     rallyCount: 0,
@@ -72,14 +85,16 @@ function stepPingPong(state: PingPongState, dtMs: number): PingPongState {
   let scorePauseMs = 0;
   let scoreOverlay: string | null = null;
 
+  const tw = state.tableW || W;
+  const th = state.tableH || H;
   ball.x += ball.vx * dtSec;
   ball.y += ball.vy * dtSec;
 
   if (ball.x < 10) { ball.x = 10; ball.vx = Math.abs(ball.vx); }
-  if (ball.x > W - 10) { ball.x = W - 10; ball.vx = -Math.abs(ball.vx); }
+  if (ball.x > tw - 10) { ball.x = tw - 10; ball.vx = -Math.abs(ball.vx); }
 
   for (const pad of state.paddles) {
-    const py = pad.team === 0 ? H - 22 : 22;
+    const py = pad.team === 0 ? th - 22 : 22;
     if (Math.abs(ball.y - py) < 15 && Math.abs(ball.x - pad.x) < PADDLE_W / 2 + 8) {
       const hitNorm = Math.max(-1, Math.min(1, (ball.x - pad.x) / (PADDLE_W / 2)));
       const angle = hitNorm * (55 * Math.PI) / 180;
@@ -97,19 +112,19 @@ function stepPingPong(state: PingPongState, dtMs: number): PingPongState {
     rallyCount = 0;
     const scorer = state.paddles.find((p) => p.team === 0)?.nickname ?? 'Bottom';
     banner = `Point ${scorer}! (${scores[0]}–${scores[1]})`;
-    ball.x = W / 2; ball.y = H / 2; ball.vx = (Math.random() - 0.5) * 160; ball.vy = 185;
+    ball.x = tw / 2; ball.y = th / 2; ball.vx = (Math.random() - 0.5) * 160; ball.vy = 185;
     if (scores[0] >= state.config.targetPts) {
       winnerId = state.paddles.find((p) => p.team === 0)?.id ?? state.paddles[0].id;
     } else {
       scorePauseMs = 2800;
       scoreOverlay = `POINT ${scorer.toUpperCase()}!`;
     }
-  } else if (ball.y > H - 6) {
+  } else if (ball.y > th - 6) {
     scores[1] += 1;
     rallyCount = 0;
     const scorer = state.paddles.find((p) => p.team === 1)?.nickname ?? 'Top';
     banner = `Point ${scorer}! (${scores[0]}–${scores[1]})`;
-    ball.x = W / 2; ball.y = H / 2; ball.vx = (Math.random() - 0.5) * 160; ball.vy = -185;
+    ball.x = tw / 2; ball.y = th / 2; ball.vx = (Math.random() - 0.5) * 160; ball.vy = -185;
     if (scores[1] >= state.config.targetPts) {
       winnerId = state.paddles.find((p) => p.team === 1)?.id ?? state.paddles[0].id;
     } else {
@@ -128,9 +143,10 @@ export function reducePingPong(
 ): { state: PingPongState; error?: string } {
   if (state.winnerId) return { state, error: 'Match finished.' };
   if (action.type === 'STEP_SIM') return { state: stepPingPong(state, action.dtMs ?? 33.33) };
+  const tw = state.tableW || W;
   const paddles = state.paddles.map((p) =>
     p.id === senderPlayerId
-      ? { ...p, x: Math.max(PADDLE_W / 2, Math.min(W - PADDLE_W / 2, action.x)) }
+      ? { ...p, x: Math.max(PADDLE_W / 2, Math.min(tw - PADDLE_W / 2, action.x)) }
       : p
   );
   return { state: stepPingPong({ ...state, paddles }, 33) };

@@ -19,34 +19,56 @@ import {
 } from './logic';
 
 const SumoSettings: React.FC<GameSettingsProps<SumoConfig>> = ({ config, onChange, disabled }) => (
-  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-    <div className="flex gap-1">
-      {([3, 5] as const).map((b) => (
-        <button
-          key={b}
-          type="button"
+  <div className="space-y-2 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex gap-1">
+        {([3, 5] as const).map((b) => (
+          <button
+            key={b}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, bestOf: b })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.bestOf === b
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            Best of {b}
+          </button>
+        ))}
+      </div>
+      <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+        <input
+          type="checkbox"
           disabled={disabled}
-          onClick={() => onChange({ ...config, bestOf: b })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.bestOf === b
-              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-              : 'border-slate-700 text-slate-400'
-          }`}
-        >
-          Best of {b}
-        </button>
-      ))}
+          checked={config.teams2v2}
+          onChange={(e) => onChange({ ...config, teams2v2: e.target.checked })}
+          className="accent-amber-400"
+        />
+        2v2 Teams
+      </label>
     </div>
-    <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
-      <input
-        type="checkbox"
-        disabled={disabled}
-        checked={config.teams2v2}
-        onChange={(e) => onChange({ ...config, teams2v2: e.target.checked })}
-        className="accent-amber-400"
-      />
-      2v2 Teams
-    </label>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Dohyo Ring Size</span>
+      <div className="flex gap-1">
+        {(['auto', 'standard', 'large'] as const).map((sz) => (
+          <button
+            key={sz}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, ringSize: sz })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              (config.ringSize ?? 'auto') === sz
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sz === 'auto' ? 'Auto (3+)' : sz}
+          </button>
+        ))}
+      </div>
+    </div>
   </div>
 );
 
@@ -143,8 +165,8 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
 
       <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
         <ArcadeCanvas
-          logicalWidth={320}
-          logicalHeight={320}
+          logicalWidth={view.arenaSize || 320}
+          logicalHeight={view.arenaSize || 320}
           className="rounded-3xl border border-amber-500/40 bg-[#1A130D]"
           style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
         onFrame={({ ctx, width, height, dt }) => {
@@ -159,7 +181,7 @@ const SumoBoard: React.FC<GameBoardProps<SumoState, SumoAction>> = ({
 
           ctx.fillStyle = '#D6A468';
           ctx.beginPath();
-          ctx.arc(160, 160, view.ringRadius, 0, Math.PI * 2);
+          ctx.arc(width / 2, height / 2, view.ringRadius, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = shrinking ? '#EF4444' : '#7C2D12';
           ctx.lineWidth = shrinking ? 10 : 8;

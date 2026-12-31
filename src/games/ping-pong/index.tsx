@@ -18,24 +18,46 @@ const PingPongSettings: React.FC<GameSettingsProps<PingPongConfig>> = ({
   onChange,
   disabled,
 }) => (
-  <div className="flex items-center justify-between text-xs">
-    <span className="text-slate-300">Target Points</span>
-    <div className="flex gap-1">
-      {([5, 7] as const).map((t) => (
-        <button
-          key={t}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange({ targetPts: t })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.targetPts === t
-              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-              : 'border-slate-700 text-slate-400'
-          }`}
-        >
-          First to {t}
-        </button>
-      ))}
+  <div className="space-y-2 text-xs">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Target Points</span>
+      <div className="flex gap-1">
+        {([5, 7] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, targetPts: t })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.targetPts === t
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            First to {t}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Table Size</span>
+      <div className="flex gap-1">
+        {(['auto', 'standard', 'large'] as const).map((sz) => (
+          <button
+            key={sz}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, tableSize: sz })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              (config.tableSize ?? 'auto') === sz
+                ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sz === 'auto' ? 'Auto (3+)' : sz}
+          </button>
+        ))}
+      </div>
     </div>
   </div>
 );
@@ -70,9 +92,11 @@ const PingPongBoard: React.FC<GameBoardProps<PingPongState, PingPongAction>> = (
     return () => clearInterval(id);
   }, [isHost, view.winnerId, dispatch]);
 
+  const tw = view.tableW || 280;
+  const th = view.tableH || 320;
   const sendX = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    dispatch({ type: 'MOVE', x: ((e.clientX - rect.left) / rect.width) * 280 });
+    dispatch({ type: 'MOVE', x: ((e.clientX - rect.left) / rect.width) * tw });
   };
 
   return (
@@ -87,12 +111,12 @@ const PingPongBoard: React.FC<GameBoardProps<PingPongState, PingPongAction>> = (
 
       <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
         <ArcadeCanvas
-          logicalWidth={280}
-          logicalHeight={320}
+          logicalWidth={tw}
+          logicalHeight={th}
           className="rounded-3xl border-2 border-emerald-400/50 bg-[#0A101B]"
           style={{
-            width: 'min(100cqw, calc(100cqh * 280 / 320))',
-            height: 'min(100cqh, calc(100cqw * 320 / 280))',
+            width: `min(100cqw, calc(100cqh * ${tw} / ${th}))`,
+            height: `min(100cqh, calc(100cqw * ${th} / ${tw}))`,
           }}
         onPointerDown={sendX}
         onPointerMove={(e) => { if (e.buttons === 1 || e.pointerType === 'touch') sendX(e); }}

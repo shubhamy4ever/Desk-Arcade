@@ -14,27 +14,49 @@ import {
 } from './logic';
 
 const PoolSettings: React.FC<GameSettingsProps<PoolConfig>> = ({ config, onChange, disabled }) => (
-  <div className="flex items-center justify-between text-xs">
-    <span className="text-slate-300">Pool Mode</span>
-    <div className="flex gap-1">
-      {([
-        { id: 'color-pool', label: 'Colour Pool' },
-        { id: '8-ball-7', label: '2p 8-Ball' },
-      ] as const).map((m) => (
-        <button
-          key={m.id}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange({ mode: m.id })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.mode === m.id
-              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-              : 'border-slate-700 text-slate-400'
-          }`}
-        >
-          {m.label}
-        </button>
-      ))}
+  <div className="space-y-2 text-xs">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Pool Mode</span>
+      <div className="flex gap-1">
+        {([
+          { id: 'color-pool', label: 'Colour Pool' },
+          { id: '8-ball-7', label: '2p 8-Ball' },
+        ] as const).map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, mode: m.id })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.mode === m.id
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Table Size</span>
+      <div className="flex gap-1">
+        {(['auto', 'standard', 'large'] as const).map((sz) => (
+          <button
+            key={sz}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, tableSize: sz })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              (config.tableSize ?? 'auto') === sz
+                ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sz === 'auto' ? 'Auto (3+)' : sz}
+          </button>
+        ))}
+      </div>
     </div>
   </div>
 );
@@ -69,12 +91,12 @@ const PoolBoard: React.FC<GameBoardProps<PoolState, PoolAction>> = ({
 
       <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
         <ArcadeCanvas
-          logicalWidth={320}
-          logicalHeight={200}
+          logicalWidth={view.tableW || 320}
+          logicalHeight={view.tableH || 200}
           className="rounded-3xl border-4 border-amber-900 bg-[#064E3B]"
           style={{
-            width: 'min(100cqw, calc(100cqh * 320 / 200))',
-            height: 'min(100cqh, calc(100cqw * 200 / 320))',
+            width: `min(100cqw, calc(100cqh * ${view.tableW || 320} / ${view.tableH || 200}))`,
+            height: `min(100cqh, calc(100cqw * ${view.tableH || 200} / ${view.tableW || 320}))`,
           }}
         onFrame={({ ctx, width, height }) => {
           ctx.clearRect(0, 0, width, height);
@@ -82,8 +104,8 @@ const PoolBoard: React.FC<GameBoardProps<PoolState, PoolAction>> = ({
           ctx.fillRect(0, 0, width, height);
           ctx.fillStyle = '#0B0E14';
           for (const [px, py] of [
-            [16, 16], [160, 12], [304, 16],
-            [16, 184], [160, 188], [304, 184],
+            [16, 16], [width / 2, 12], [width - 16, 16],
+            [16, height - 16], [width / 2, height - 12], [width - 16, height - 16],
           ]) {
             ctx.beginPath();
             ctx.arc(px, py, 14, 0, Math.PI * 2);

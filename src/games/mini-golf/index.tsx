@@ -7,6 +7,7 @@ import {
   DEFAULT_MINIGOLF_CONFIG,
   createInitialMiniGolfState,
   getMiniGolfBotAction,
+  getScaledHole,
   projectMiniGolf,
   reduceMiniGolf,
   type MiniGolfAction,
@@ -19,24 +20,46 @@ const MiniGolfSettings: React.FC<GameSettingsProps<MiniGolfConfig>> = ({
   onChange,
   disabled,
 }) => (
-  <div className="flex items-center justify-between text-xs">
-    <span className="text-slate-300">Holes</span>
-    <div className="flex gap-1">
-      {([3, 5] as const).map((h) => (
-        <button
-          key={h}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange({ holeCount: h })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.holeCount === h
-              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-              : 'border-slate-700 text-slate-400'
-          }`}
-        >
-          {h} Holes
-        </button>
-      ))}
+  <div className="space-y-2 text-xs">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Holes</span>
+      <div className="flex gap-1">
+        {([3, 5] as const).map((h) => (
+          <button
+            key={h}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, holeCount: h })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.holeCount === h
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {h} Holes
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Course Size</span>
+      <div className="flex gap-1">
+        {(['auto', 'standard', 'large'] as const).map((sz) => (
+          <button
+            key={sz}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, courseSize: sz })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              (config.courseSize ?? 'auto') === sz
+                ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sz === 'auto' ? 'Auto (5+)' : sz}
+          </button>
+        ))}
+      </div>
     </div>
   </div>
 );
@@ -50,7 +73,9 @@ const MiniGolfBoard: React.FC<GameBoardProps<MiniGolfState, MiniGolfAction>> = (
   const [angleDeg, setAngleDeg] = useState(0);
   const [power, setPower] = useState(0.68);
   const smoothBallsRef = useRef<Record<string, { x: number; y: number }>>({});
-  const hole = MINIGOLF_HOLES[view.holeIndex];
+  const cw = view.courseW || 320;
+  const ch = view.courseH || 240;
+  const hole = getScaledHole(MINIGOLF_HOLES[view.holeIndex], cw, ch);
   const me = view.players.find((p) => p.id === myPlayerId);
   const angleRad = (angleDeg * Math.PI) / 180;
 
@@ -84,12 +109,12 @@ const MiniGolfBoard: React.FC<GameBoardProps<MiniGolfState, MiniGolfAction>> = (
 
       <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
         <ArcadeCanvas
-          logicalWidth={320}
-          logicalHeight={240}
+          logicalWidth={cw}
+          logicalHeight={ch}
           className="rounded-3xl border-2 border-emerald-500/50 bg-[#0A3A28]"
           style={{
-            width: 'min(100cqw, calc(100cqh * 320 / 240))',
-            height: 'min(100cqh, calc(100cqw * 240 / 320))',
+            width: `min(100cqw, calc(100cqh * ${cw} / ${ch}))`,
+            height: `min(100cqh, calc(100cqw * ${ch} / ${cw}))`,
           }}
         onFrame={({ ctx, width, height, dt }) => {
           const k = Math.min(1, dt * 22);
@@ -199,7 +224,7 @@ export const miniGolfPlugin: GamePlugin<
     'Lowest total strokes wins (max 8 strokes per hole).',
   ],
   minPlayers: 2,
-  maxPlayers: 4,
+  maxPlayers: 6,
   icon: '⛳',
   accentColor: '#10B981',
   defaultConfig: DEFAULT_MINIGOLF_CONFIG,

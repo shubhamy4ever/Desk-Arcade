@@ -18,24 +18,46 @@ const AirHockeySettings: React.FC<GameSettingsProps<AirHockeyConfig>> = ({
   onChange,
   disabled,
 }) => (
-  <div className="flex items-center justify-between text-xs">
-    <span className="text-slate-300">Goal Target</span>
-    <div className="flex gap-1">
-      {([5, 7] as const).map((g) => (
-        <button
-          key={g}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange({ targetGoals: g })}
-          className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
-            config.targetGoals === g
-              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-              : 'border-slate-700 text-slate-400'
-          }`}
-        >
-          First to {g}
-        </button>
-      ))}
+  <div className="space-y-2 text-xs">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Goal Target</span>
+      <div className="flex gap-1">
+        {([5, 7] as const).map((g) => (
+          <button
+            key={g}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, targetGoals: g })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.targetGoals === g
+                ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            First to {g}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300">Table Size</span>
+      <div className="flex gap-1">
+        {(['auto', 'standard', 'large'] as const).map((sz) => (
+          <button
+            key={sz}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, tableSize: sz })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              (config.tableSize ?? 'auto') === sz
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sz === 'auto' ? 'Auto (3+)' : sz}
+          </button>
+        ))}
+      </div>
     </div>
   </div>
 );
@@ -72,10 +94,14 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
     }
   }, [view.lastGoalSeq]);
 
+  const tw = view.tableW || 280;
+  const th = view.tableH || 360;
+  const goalHalfW = view.goalHalfW || 60;
+
   const sendPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 280;
-    const y = ((e.clientY - rect.top) / rect.height) * 360;
+    const x = ((e.clientX - rect.left) / rect.width) * tw;
+    const y = ((e.clientY - rect.top) / rect.height) * th;
     dispatch({ type: 'MOVE_MALLET', x, y });
   };
 
@@ -92,12 +118,12 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
 
       <div className="flex-1 min-h-0 w-full flex items-center justify-center" style={{ containerType: 'size' }}>
         <ArcadeCanvas
-          logicalWidth={280}
-          logicalHeight={360}
+          logicalWidth={tw}
+          logicalHeight={th}
           className="rounded-3xl border-2 border-cyan-400/50 bg-[#080F1E]"
           style={{
-            width: 'min(100cqw, calc(100cqh * 280 / 360))',
-            height: 'min(100cqh, calc(100cqw * 360 / 280))',
+            width: `min(100cqw, calc(100cqh * ${tw} / ${th}))`,
+            height: `min(100cqh, calc(100cqw * ${th} / ${tw}))`,
           }}
           onPointerDown={(e) => { draggingRef.current = true; sendPointer(e); }}
           onPointerMove={(e) => { if (draggingRef.current) sendPointer(e); }}
@@ -114,16 +140,17 @@ const AirHockeyBoard: React.FC<GameBoardProps<AirHockeyState, AirHockeyAction>> 
             ctx.beginPath();
             ctx.arc(width / 2, height / 2, 42, 0, Math.PI * 2);
             ctx.stroke();
-            // Clear, slightly wider goal mouths matching physics slot (80..W-80)
+            // Clear symmetric goal mouths matching physics slot
+            const gx = width / 2 - goalHalfW;
             ctx.fillStyle = 'rgba(244,63,94,0.55)';
-            ctx.fillRect(80, 0, 120, 10);
+            ctx.fillRect(gx, 0, goalHalfW * 2, 10);
             ctx.fillStyle = 'rgba(34,211,238,0.55)';
-            ctx.fillRect(80, height - 10, 120, 10);
+            ctx.fillRect(gx, height - 10, goalHalfW * 2, 10);
             ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(78, 0, 4, 14);
-            ctx.fillRect(width - 82, 0, 4, 14);
-            ctx.fillRect(78, height - 14, 4, 14);
-            ctx.fillRect(width - 82, height - 14, 4, 14);
+            ctx.fillRect(gx - 2, 0, 4, 14);
+            ctx.fillRect(width / 2 + goalHalfW - 2, 0, 4, 14);
+            ctx.fillRect(gx - 2, height - 14, 4, 14);
+            ctx.fillRect(width / 2 + goalHalfW - 2, height - 14, 4, 14);
 
             const k = Math.min(1, dt * 26);
             const sp = smoothPuckRef.current;

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { playSfx } from '../../audio/sfxEngine';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
+  DEFAULT_POCKET_TANKS_CONFIG,
   TANK_H,
   TANK_W,
   WEAPONS,
@@ -10,10 +11,60 @@ import {
   reducePocketTanks,
   tankGroundY,
   type PocketTanksAction,
+  type PocketTanksConfig,
   type PocketTanksState,
   type TankShotRecord,
   type TankWeapon,
 } from './logic';
+
+const PocketTanksSettings: React.FC<GameSettingsProps<PocketTanksConfig>> = ({
+  config,
+  onChange,
+  disabled,
+}) => (
+  <div className="space-y-2 text-xs">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300 font-semibold">Mode (4p)</span>
+      <div className="flex gap-1">
+        {(['ffa', 'teams'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, mode: m })}
+            className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+              config.mode === m
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {m === 'ffa' ? 'Free-For-All' : '2v2 Teams'}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-300 font-semibold">Map Size</span>
+      <div className="flex gap-1">
+        {(['auto', 'standard', 'large'] as const).map((sz) => (
+          <button
+            key={sz}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...config, mapSize: sz })}
+            className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+              config.mapSize === sz
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            {sz === 'auto' ? 'Auto (3+)' : sz}
+          </button>
+        ))}
+      </div>
+    </div>
+  </div>
+);
 
 const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAction>> = ({
   view,
@@ -128,18 +179,20 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
     cancelAnimationFrame(rafRef.current);
   }, []);
 
-  const step = TANK_W / (view.heights.length - 1);
+  const mapW = view.mapW || TANK_W;
+  const mapH = view.mapH || TANK_H;
+  const step = mapW / (view.heights.length - 1);
   const polyPoints = [
-    `0,${TANK_H}`,
-    ...view.heights.map((h, i) => `${i * step},${TANK_H - h}`),
-    `${TANK_W},${TANK_H}`,
+    `0,${mapH}`,
+    ...view.heights.map((h, i) => `${i * step},${mapH - h}`),
+    `${mapW},${mapH}`,
   ].join(' ');
 
   // LIVE dotted aim trajectory preview!
   const aimPreview = useMemo(() => {
     if (!isMyTurn || !active || weapon === 'repair') return [];
-    return previewTankTrail(active.x, view.heights, angle, power, view.wind, 28);
-  }, [isMyTurn, active, view.heights, angle, power, view.wind, weapon]);
+    return previewTankTrail(active.x, view.heights, angle, power, view.wind, 28, mapW, mapH);
+  }, [isMyTurn, active, view.heights, angle, power, view.wind, weapon, mapW, mapH]);
 
   const barrelRad = (angle * Math.PI) / 180;
 
@@ -154,9 +207,9 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
         </span>
       </div>
 
-      <div className="flex justify-between w-full gap-2 shrink-0">
+      <div className="flex flex-wrap justify-between w-full gap-1.5 shrink-0">
         {view.players.map((p) => (
-          <div key={p.id} className="flex-1 glass-panel rounded-xl px-3 py-1.5 text-xs">
+          <div key={p.id} className={`flex-1 min-w-[72px] glass-panel rounded-xl px-2.5 py-1 text-[11px] ${p.hp <= 0 ? 'opacity-40 grayscale' : ''}`}>
             <div className="flex justify-between font-bold">
               <span style={{ color: p.color }} className="truncate">{p.emoji} {p.nickname}</span>
               <span className="font-mono text-white">{p.hp}hp</span>
@@ -172,11 +225,11 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
         <div
           className="glass-panel rounded-2xl p-1.5 flex items-center justify-center"
           style={{
-            width: `min(100cqw, calc(100cqh * ${TANK_W} / ${TANK_H}))`,
-            height: `min(100cqh, calc(100cqw * ${TANK_H} / ${TANK_W}))`,
+            width: `min(100cqw, calc(100cqh * ${mapW} / ${mapH}))`,
+            height: `min(100cqh, calc(100cqw * ${mapH} / ${mapW}))`,
           }}
         >
-          <svg viewBox={`0 0 ${TANK_W} ${TANK_H}`} className="w-full h-full rounded-xl bg-gradient-to-b from-[#0B1220] to-[#1E293B]">
+          <svg viewBox={`0 0 ${mapW} ${mapH}`} className="w-full h-full rounded-xl bg-gradient-to-b from-[#0B1220] to-[#1E293B]">
           {/* Subtle sky stars */}
           <circle cx="48" cy="24" r="1" fill="#FFF" opacity="0.4" />
           <circle cx="142" cy="18" r="1.2" fill="#FFF" opacity="0.35" />
@@ -222,10 +275,10 @@ const PocketTanksBoard: React.FC<GameBoardProps<PocketTanksState, PocketTanksAct
 
           {/* Tanks with Live Aim Barrel */}
           {view.players.map((p) => {
-            const gy = tankGroundY(view.heights, p.x);
-            const showMyBarrel = isMyTurn && p.id === myPlayerId;
+            const gy = tankGroundY(view.heights, p.x, mapH);
+            const showMyBarrel = isMyTurn && p.id === myPlayerId && p.hp > 0;
             return (
-              <g key={p.id} transform={`translate(${p.x}, ${gy})`}>
+              <g key={p.id} transform={`translate(${p.x}, ${gy})`} opacity={p.hp <= 0 ? 0.3 : 1}>
                 {showMyBarrel && (
                   <line
                     x1={0}
@@ -328,24 +381,25 @@ export const pocketTanksPlugin: GamePlugin<
   PocketTanksState,
   PocketTanksState,
   PocketTanksAction,
-  Record<string, never>
+  PocketTanksConfig
 > = {
   id: 'pocket-tanks',
   name: 'Pocket Tanks',
-  tagline: 'Live aim trail, destructible hills, move fuel & 6 weapons!',
+  tagline: '2–4p live aim trail, destructible hills, move fuel & 6 weapons!',
   category: 'physics',
   playStyle: 'silent',
+  supports2v2: true,
   rulesSummary: [
+    'Play 2–4p Free-For-All or 4p 2v2 Teams (map auto-expands to Large for 3–4p!).',
     'Use the live dotted aim trail & barrel to dial in Angle and Power against wind.',
-    'Move left/right (3 fuel per turn) to dodge craters or get a better shot.',
-    '6 abilities: Standard, Triple, Bouncer, Cluster Bomb, Crater Nuke (2×), and Repair Kit (+25 HP).',
+    'Move left/right (3 fuel per turn) & use Standard, Triple, Bouncer, Cluster, Nuke, or Repair Kit.',
   ],
   minPlayers: 2,
-  maxPlayers: 2,
+  maxPlayers: 4,
   icon: '🎯',
   accentColor: '#A3E635',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialPocketTanksState(players),
+  defaultConfig: DEFAULT_POCKET_TANKS_CONFIG,
+  createInitialState: createInitialPocketTanksState,
   reduce: (s, a, id) => reducePocketTanks(s, a, id),
   projectForPlayer: (s) => s,
   getWinnerId: (s) => s.winnerId,
@@ -353,7 +407,12 @@ export const pocketTanksPlugin: GamePlugin<
     s.winnerId ? null : s.players[s.currentTurnIndex]?.id ?? null,
   getBotMove: (s, botId) => {
     const me = s.players[s.currentTurnIndex];
-    const opp = s.players.find((p) => p.id !== botId);
+    const opp = s.players.find(
+      (p) =>
+        p.id !== botId &&
+        p.hp > 0 &&
+        !(s.config?.mode === 'teams' && s.players.length === 4 && p.team === me?.team)
+    );
     if (s.winnerId || !me || me.id !== botId || !opp) return null;
     if (me.hp <= 45 && me.repairsLeft > 0) {
       return { type: 'FIRE', angleDeg: 45, power: 50, weapon: 'repair' };
@@ -361,10 +420,11 @@ export const pocketTanksPlugin: GamePlugin<
     const shootRight = opp.x >= me.x;
     const angleDeg = shootRight ? Math.round(42 + Math.random() * 18) : Math.round(120 + Math.random() * 18);
     const dist = Math.abs(opp.x - me.x);
-    const power = Math.max(35, Math.min(95, Math.round(dist * 0.26 - s.wind * 5 + (Math.random() - 0.5) * 14)));
+    const power = Math.max(35, Math.min(95, Math.round(dist * 0.24 - s.wind * 5 + (Math.random() - 0.5) * 14)));
     const weapons: TankWeapon[] = ['standard', 'triple', 'bouncer', 'cluster', ...(me.nukesLeft > 0 ? ['nuke' as const] : [])];
     const weapon = weapons[Math.floor(Math.random() * weapons.length)];
     return { type: 'FIRE', angleDeg, power, weapon };
   },
   renderBoard: PocketTanksBoard,
+  renderSettings: PocketTanksSettings,
 };

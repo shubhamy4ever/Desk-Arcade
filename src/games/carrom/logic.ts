@@ -1,17 +1,29 @@
 import Matter from 'matter-js';
 import type { RoomPlayer } from '../../types/protocol';
 
+export type CarromBoardSize = 'auto' | 'standard' | 'large';
+
+export interface CarromConfig {
+  boardSize?: CarromBoardSize;
+}
+
+export const DEFAULT_CARROM_CONFIG: CarromConfig = { boardSize: 'auto' };
+
 export const CARROM_SIZE = 360;
 const POCKET_R = 20;
 const COIN_R = 11;
 const STRIKER_R = 14;
 
-export const POCKETS: Array<[number, number]> = [
-  [22, 22],
-  [CARROM_SIZE - 22, 22],
-  [22, CARROM_SIZE - 22],
-  [CARROM_SIZE - 22, CARROM_SIZE - 22],
-];
+export function makeCarromPockets(size: number): Array<[number, number]> {
+  return [
+    [22, 22],
+    [size - 22, 22],
+    [22, size - 22],
+    [size - 22, size - 22],
+  ];
+}
+
+export const POCKETS: Array<[number, number]> = makeCarromPockets(CARROM_SIZE);
 
 export interface CarromCoin {
   id: string;
@@ -27,6 +39,8 @@ export interface CarromKeyframe {
 }
 
 export interface CarromState {
+  config?: CarromConfig;
+  boardPx: number;
   players: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; score: number }>;
   coins: CarromCoin[];
   currentTurnIndex: number;
@@ -44,9 +58,9 @@ export type CarromAction =
   | { type: 'SLIDE_STRIKER'; x: number }
   | { type: 'SHOOT'; dx: number; dy: number };
 
-function spawnInitialCoins(): CarromCoin[] {
-  const cx = CARROM_SIZE / 2;
-  const cy = CARROM_SIZE / 2;
+function spawnInitialCoins(boardPx: number): CarromCoin[] {
+  const cx = boardPx / 2;
+  const cy = boardPx / 2;
   const coins: CarromCoin[] = [{ id: 'q', kind: 'queen', x: cx, y: cy, pocketed: false }];
   for (let i = 0; i < 6; i++) {
     const ang = (i * Math.PI) / 3;
@@ -71,9 +85,18 @@ function spawnInitialCoins(): CarromCoin[] {
   return coins;
 }
 
-export function createInitialCarromState(roomPlayers: RoomPlayer[]): CarromState {
+export function createInitialCarromState(
+  roomPlayers: RoomPlayer[],
+  config: Partial<CarromConfig> = DEFAULT_CARROM_CONFIG
+): CarromState {
+  const boardSize: CarromBoardSize =
+    config?.boardSize === 'standard' || config?.boardSize === 'large' ? config.boardSize : 'auto';
   const count = roomPlayers.length >= 4 ? 4 : 2;
+  const useLarge = boardSize === 'large' || (boardSize === 'auto' && count >= 4);
+  const boardPx = useLarge ? 460 : CARROM_SIZE;
   return {
+    config: { boardSize },
+    boardPx,
     players: roomPlayers.slice(0, count).map((p, i) => ({
       id: p.playerId,
       nickname: p.nickname,
@@ -82,9 +105,9 @@ export function createInitialCarromState(roomPlayers: RoomPlayer[]): CarromState
       team: (i % 2) as 0 | 1,
       score: 0,
     })),
-    coins: spawnInitialCoins(),
+    coins: spawnInitialCoins(boardPx),
     currentTurnIndex: 0,
-    strikerX: CARROM_SIZE / 2,
+    strikerX: boardPx / 2,
     queenPocketedByTeam: null,
     queenCovered: false,
     lastFrames: [],
@@ -105,8 +128,11 @@ export function reduceCarrom(
   const active = state.players[pIdx];
   if (!active || active.id !== senderPlayerId) return { state, error: 'Not your turn.' };
 
+  const boardPx = state.boardPx || CARROM_SIZE;
+  const pockets = makeCarromPockets(boardPx);
+
   if (action.type === 'SLIDE_STRIKER') {
-    const x = Math.max(70, Math.min(CARROM_SIZE - 70, action.x));
+    const x = Math.max(70, Math.min(boardPx - 70, action.x));
     return { state: { ...state, strikerX: x, seq: state.seq + 1 } };
   }
 
@@ -119,10 +145,10 @@ export function reduceCarrom(
   const engine = Matter.Engine.create({ gravity: { x: 0, y: 0 } });
   const wallT = 18;
   Matter.Composite.add(engine.world, [
-    Matter.Bodies.rectangle(CARROM_SIZE / 2, -wallT / 2 + 12, CARROM_SIZE, wallT, { isStatic: true, restitution: 0.85 }),
-    Matter.Bodies.rectangle(CARROM_SIZE / 2, CARROM_SIZE + wallT / 2 - 12, CARROM_SIZE, wallT, { isStatic: true, restitution: 0.85 }),
-    Matter.Bodies.rectangle(-wallT / 2 + 12, CARROM_SIZE / 2, wallT, CARROM_SIZE, { isStatic: true, restitution: 0.85 }),
-    Matter.Bodies.rectangle(CARROM_SIZE + wallT / 2 - 12, CARROM_SIZE / 2, wallT, CARROM_SIZE, { isStatic: true, restitution: 0.85 }),
+    Matter.Bodies.rectangle(boardPx / 2, -wallT / 2 + 12, boardPx, wallT, { isStatic: true, restitution: 0.85 }),
+    Matter.Bodies.rectangle(boardPx / 2, boardPx + wallT / 2 - 12, boardPx, wallT, { isStatic: true, restitution: 0.85 }),
+    Matter.Bodies.rectangle(-wallT / 2 + 12, boardPx / 2, wallT, boardPx, { isStatic: true, restitution: 0.85 }),
+    Matter.Bodies.rectangle(boardPx + wallT / 2 - 12, boardPx / 2, wallT, boardPx, { isStatic: true, restitution: 0.85 }),
   ]);
 
   const activeCoins = state.coins.filter((c) => !c.pocketed);
@@ -136,14 +162,14 @@ export function reduceCarrom(
     return { coin: c, body: b };
   });
 
-  const baselineY = active.team === 0 ? CARROM_SIZE - 56 : 56;
+  const baselineY = active.team === 0 ? boardPx - 56 : 56;
   const striker = Matter.Bodies.circle(state.strikerX, baselineY, STRIKER_R, {
     restitution: 0.88,
     frictionAir: 0.036,
     mass: 2.2,
   });
   Matter.Composite.add(engine.world, striker);
-  Matter.Body.setVelocity(striker, { x: nx * 22 * clamped, y: ny * 22 * clamped });
+  Matter.Body.setVelocity(striker, { x: nx * (boardPx > CARROM_SIZE ? 26 : 22) * clamped, y: ny * (boardPx > CARROM_SIZE ? 26 : 22) * clamped });
 
   const pocketedIds = new Set<string>();
   let strikerFoul = false;
@@ -173,14 +199,14 @@ export function reduceCarrom(
     Matter.Engine.update(engine, 1000 / 60);
     for (const { coin, body } of coinBodies) {
       if (pocketedIds.has(coin.id)) continue;
-      if (POCKETS.some(([px, py]) => Math.hypot(body.position.x - px, body.position.y - py) <= POCKET_R)) {
+      if (pockets.some(([px, py]) => Math.hypot(body.position.x - px, body.position.y - py) <= POCKET_R)) {
         pocketedIds.add(coin.id);
         Matter.Composite.remove(engine.world, body);
       }
     }
     if (
       !strikerFoul &&
-      POCKETS.some(([px, py]) => Math.hypot(striker.position.x - px, striker.position.y - py) <= POCKET_R)
+      pockets.some(([px, py]) => Math.hypot(striker.position.x - px, striker.position.y - py) <= POCKET_R)
     ) {
       strikerFoul = true;
     }

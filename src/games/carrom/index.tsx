@@ -1,13 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { GameBoardProps, GamePlugin } from '../types';
+import type { GameBoardProps, GamePlugin, GameSettingsProps } from '../types';
 import {
   CARROM_SIZE,
-  POCKETS,
+  DEFAULT_CARROM_CONFIG,
   createInitialCarromState,
+  makeCarromPockets,
   reduceCarrom,
   type CarromAction,
+  type CarromConfig,
   type CarromState,
 } from './logic';
+
+const CarromSettings: React.FC<GameSettingsProps<CarromConfig>> = ({
+  config,
+  onChange,
+  disabled,
+}) => (
+  <div className="flex items-center justify-between gap-2 text-xs">
+    <span className="text-slate-300">Board Size</span>
+    <div className="flex gap-1">
+      {(['auto', 'standard', 'large'] as const).map((sz) => (
+        <button
+          key={sz}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ boardSize: sz })}
+          className={`rounded-lg border px-2 py-1 font-bold capitalize cursor-pointer ${
+            (config.boardSize ?? 'auto') === sz
+              ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+              : 'border-slate-700 text-slate-400'
+          }`}
+        >
+          {sz === 'auto' ? 'Auto (4p)' : sz}
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
   view,
@@ -17,7 +46,9 @@ const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
   const active = view.players[view.currentTurnIndex];
   const [animating, setAnimating] = useState(false);
   const isMyTurn = active?.id === myPlayerId && !view.winnerId && !animating;
-  const baselineY = active?.team === 0 ? CARROM_SIZE - 56 : 56;
+  const boardPx = view.boardPx || CARROM_SIZE;
+  const pockets = makeCarromPockets(boardPx);
+  const baselineY = active?.team === 0 ? boardPx - 56 : 56;
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const aimRef = useRef<{ dx: number; dy: number } | null>(null);
   const aimLineRef = useRef<SVGLineElement | null>(null);
@@ -157,7 +188,7 @@ const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
           style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }}
         >
           <svg
-            viewBox={`0 0 ${CARROM_SIZE} ${CARROM_SIZE}`}
+            viewBox={`0 0 ${boardPx} ${boardPx}`}
             className="w-full h-full rounded-2xl border-8 border-amber-950 bg-[#D7B98E] touch-none select-none cursor-crosshair"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -165,11 +196,11 @@ const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
           onPointerCancel={onPointerUp}
         >
           {/* Pockets */}
-          {POCKETS.map(([px, py], i) => (
+          {pockets.map(([px, py], i) => (
             <circle key={i} cx={px} cy={py} r={20} fill="#18120C" />
           ))}
           {/* Center circle */}
-          <circle cx={CARROM_SIZE / 2} cy={CARROM_SIZE / 2} r={52} fill="none" stroke="#8C5A34" strokeWidth={2} />
+          <circle cx={boardPx / 2} cy={boardPx / 2} r={52} fill="none" stroke="#8C5A34" strokeWidth={2} />
           {/* Zero-re-render aim line */}
           <line
             ref={aimLineRef}
@@ -220,7 +251,7 @@ const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
           <input
             type="range"
             min={70}
-            max={CARROM_SIZE - 70}
+            max={boardPx - 70}
             value={view.strikerX}
             onChange={(e) => dispatch({ type: 'SLIDE_STRIKER', x: Number(e.target.value) })}
             className="w-full accent-cyan-400"
@@ -231,7 +262,7 @@ const CarromBoard: React.FC<GameBoardProps<CarromState, CarromAction>> = ({
   );
 };
 
-export const carromPlugin: GamePlugin<CarromState, CarromState, CarromAction, Record<string, never>> = {
+export const carromPlugin: GamePlugin<CarromState, CarromState, CarromAction, CarromConfig> = {
   id: 'carrom',
   name: 'Carrom',
   tagline: 'Baseline striker, Matter.js coin collisions, Queen + Cover & foul rule',
@@ -240,14 +271,14 @@ export const carromPlugin: GamePlugin<CarromState, CarromState, CarromAction, Re
   rulesSummary: [
     'Slide the striker along your baseline, then drag back on the board to aim & shoot.',
     'White coins = 2 pts, Black = 1 pt, Queen (covered by pocketing another coin) = +3 pts.',
-    'Pocketing the striker causes a −1 pt foul.',
+    'Pocketing the striker causes a −1 pt foul. Auto-expands to a Large board for 4p!',
   ],
   minPlayers: 2,
   maxPlayers: 4,
   icon: '⚪',
   accentColor: '#38BDF8',
-  defaultConfig: {},
-  createInitialState: (players) => createInitialCarromState(players),
+  defaultConfig: DEFAULT_CARROM_CONFIG,
+  createInitialState: createInitialCarromState,
   reduce: (s, a, id) => reduceCarrom(s, a, id),
   projectForPlayer: (s) => s,
   getWinnerId: (s) => s.winnerId,
@@ -258,7 +289,8 @@ export const carromPlugin: GamePlugin<CarromState, CarromState, CarromAction, Re
     if (s.winnerId || !active || active.id !== botId) return null;
     const targets = s.coins.filter((c) => !c.pocketed);
     if (targets.length === 0) return null;
-    const baselineY = active.team === 0 ? CARROM_SIZE - 56 : 56;
+    const boardPx = s.boardPx || CARROM_SIZE;
+    const baselineY = active.team === 0 ? boardPx - 56 : 56;
     const pick = targets.find((c) => c.kind === 'queen') ?? targets[Math.floor(Math.random() * targets.length)];
     const vx = pick.x - s.strikerX;
     const vy = pick.y - baselineY;
@@ -270,5 +302,6 @@ export const carromPlugin: GamePlugin<CarromState, CarromState, CarromAction, Re
     };
   },
   renderBoard: CarromBoard,
+  renderSettings: CarromSettings,
 };
 

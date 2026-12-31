@@ -1,11 +1,14 @@
-import { MINIGOLF_HOLES, type MiniGolfRect } from '../../data/minigolf-holes';
+import { MINIGOLF_HOLES, type MiniGolfHoleDef, type MiniGolfRect } from '../../data/minigolf-holes';
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
+
+export type MiniGolfCourseSize = 'auto' | 'standard' | 'large';
 
 export interface MiniGolfConfig {
   holeCount: 3 | 5;
+  courseSize?: MiniGolfCourseSize;
 }
 
-export const DEFAULT_MINIGOLF_CONFIG: MiniGolfConfig = { holeCount: 3 };
+export const DEFAULT_MINIGOLF_CONFIG: MiniGolfConfig = { holeCount: 3, courseSize: 'auto' };
 
 export interface GolfPlayer {
   id: string;
@@ -25,6 +28,8 @@ export interface GolfPlayer {
 
 export interface MiniGolfState {
   config: MiniGolfConfig;
+  courseW: number;
+  courseH: number;
   holeIndex: number;
   players: GolfPlayer[];
   simTimeMs: number;
@@ -41,20 +46,47 @@ const W = 320;
 const H = 240;
 const MAX_STROKES = 8;
 
+export function getScaledHole(hole: MiniGolfHoleDef, cw: number, ch: number): MiniGolfHoleDef {
+  const sx = cw / W;
+  const sy = ch / H;
+  if (sx === 1 && sy === 1) return hole;
+  const scaleRect = (r: MiniGolfRect): MiniGolfRect => ({
+    x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy,
+  });
+  return {
+    ...hole,
+    tee: { x: hole.tee.x * sx, y: hole.tee.y * sy },
+    cup: { x: hole.cup.x * sx, y: hole.cup.y * sy },
+    walls: hole.walls.map(scaleRect),
+    sand: hole.sand.map(scaleRect),
+    water: hole.water.map(scaleRect),
+    boost: hole.boost ? { ...scaleRect(hole.boost), fx: hole.boost.fx, fy: hole.boost.fy } : undefined,
+    gate: hole.gate ? { ...scaleRect(hole.gate), ampY: hole.gate.ampY * sy, speed: hole.gate.speed } : undefined,
+  };
+}
+
 function inRect(x: number, y: number, r: MiniGolfRect): boolean {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
 export function createInitialMiniGolfState(
   roomPlayers: RoomPlayer[],
-  config: MiniGolfConfig = DEFAULT_MINIGOLF_CONFIG
+  config: Partial<MiniGolfConfig> = DEFAULT_MINIGOLF_CONFIG
 ): MiniGolfState {
-  const safe: MiniGolfConfig = { holeCount: config?.holeCount === 5 ? 5 : 3 };
-  const hole = MINIGOLF_HOLES[0];
+  const courseSize: MiniGolfCourseSize =
+    config?.courseSize === 'standard' || config?.courseSize === 'large' ? config.courseSize : 'auto';
+  const safe: MiniGolfConfig = { holeCount: config?.holeCount === 5 ? 5 : 3, courseSize };
+  const list = roomPlayers.slice(0, 6);
+  const useLarge = courseSize === 'large' || (courseSize === 'auto' && list.length >= 5);
+  const courseW = useLarge ? 420 : W;
+  const courseH = useLarge ? 310 : H;
+  const hole = getScaledHole(MINIGOLF_HOLES[0], courseW, courseH);
   return {
     config: safe,
+    courseW,
+    courseH,
     holeIndex: 0,
-    players: roomPlayers.slice(0, 4).map((p) => ({
+    players: list.map((p) => ({
       id: p.playerId,
       nickname: p.nickname,
       color: p.color,
@@ -80,7 +112,9 @@ function stepGolf(state: MiniGolfState, dtMs: number): MiniGolfState {
   const dt = Math.max(8, Math.min(80, dtMs));
   const simTimeMs = state.simTimeMs + dt;
   const subDt = dt / 1000 / 3;
-  const hole = MINIGOLF_HOLES[state.holeIndex];
+  const cw = state.courseW || W;
+  const ch = state.courseH || H;
+  const hole = getScaledHole(MINIGOLF_HOLES[state.holeIndex], cw, ch);
   const gateY = hole.gate ? hole.gate.y + Math.sin((simTimeMs / 1000) * hole.gate.speed) * hole.gate.ampY : 0;
   let banner = state.lastBanner;
 
@@ -93,9 +127,9 @@ function stepGolf(state: MiniGolfState, dtMs: number): MiniGolfState {
       p.y += p.vy * subDt;
 
       if (p.x < 14) { p.x = 14; p.vx = Math.abs(p.vx) * 0.82; }
-      if (p.x > W - 14) { p.x = W - 14; p.vx = -Math.abs(p.vx) * 0.82; }
+      if (p.x > cw - 14) { p.x = cw - 14; p.vx = -Math.abs(p.vx) * 0.82; }
       if (p.y < 14) { p.y = 14; p.vy = Math.abs(p.vy) * 0.82; }
-      if (p.y > H - 14) { p.y = H - 14; p.vy = -Math.abs(p.vy) * 0.82; }
+      if (p.y > ch - 14) { p.y = ch - 14; p.vy = -Math.abs(p.vy) * 0.82; }
 
       for (const w of hole.walls) {
         if (inRect(p.x, p.y, w)) { p.vx = -p.vx * 0.8; p.vy = -p.vy * 0.8; }
@@ -155,7 +189,7 @@ function stepGolf(state: MiniGolfState, dtMs: number): MiniGolfState {
       };
     }
     const nextIdx = state.holeIndex + 1;
-    const nh = MINIGOLF_HOLES[nextIdx];
+    const nh = getScaledHole(MINIGOLF_HOLES[nextIdx], cw, ch);
     return {
       ...state,
       holeIndex: nextIdx,
@@ -204,7 +238,7 @@ export function getMiniGolfBotAction(
   const me = state.players.find((p) => p.id === botId);
   if (!me || me.sunk) return { type: 'STEP_SIM', dtMs: 60 };
   if (Math.hypot(me.vx, me.vy) > 10) return { type: 'STEP_SIM', dtMs: 60 };
-  const cup = MINIGOLF_HOLES[state.holeIndex].cup;
+  const cup = getScaledHole(MINIGOLF_HOLES[state.holeIndex], state.courseW || W, state.courseH || H).cup;
   const ang = Math.atan2(cup.y - me.y, cup.x - me.x);
   const d = Math.hypot(cup.x - me.x, cup.y - me.y);
   const jitter = difficulty === 'smart' ? 0.05 : difficulty === 'normal' ? 0.16 : 0.34;

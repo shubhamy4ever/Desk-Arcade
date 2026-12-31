@@ -1,10 +1,13 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export type PoolTableSize = 'auto' | 'standard' | 'large';
+
 export interface PoolConfig {
   mode: 'color-pool' | '8-ball-7';
+  tableSize?: PoolTableSize;
 }
 
-export const DEFAULT_POOL_CONFIG: PoolConfig = { mode: 'color-pool' };
+export const DEFAULT_POOL_CONFIG: PoolConfig = { mode: 'color-pool', tableSize: 'auto' };
 
 export interface PoolBall {
   id: number; // 0 = cue
@@ -19,6 +22,8 @@ export interface PoolBall {
 
 export interface PoolState {
   config: PoolConfig;
+  tableW: number;
+  tableH: number;
   players: Array<{ id: string; nickname: string; color: string; emoji: string; potted: number; targetCount: number }>;
   balls: PoolBall[];
   turnIndex: number;
@@ -31,17 +36,29 @@ export type PoolAction = { type: 'SHOOT'; angle: number; power: number };
 
 const W = 320;
 const H = 200;
-const POCKETS = [
-  { x: 16, y: 16 }, { x: 160, y: 12 }, { x: 304, y: 16 },
-  { x: 16, y: 184 }, { x: 160, y: 188 }, { x: 304, y: 184 },
-];
+function makePoolPockets(w: number, h: number) {
+  return [
+    { x: 16, y: 16 }, { x: w / 2, y: 12 }, { x: w - 16, y: 16 },
+    { x: 16, y: h - 16 }, { x: w / 2, y: h - 12 }, { x: w - 16, y: h - 16 },
+  ];
+}
 
 export function createInitialPoolState(
   roomPlayers: RoomPlayer[],
-  config: PoolConfig = DEFAULT_POOL_CONFIG
+  config: Partial<PoolConfig> = DEFAULT_POOL_CONFIG
 ): PoolState {
-  const safe: PoolConfig = { mode: config?.mode === '8-ball-7' ? '8-ball-7' : 'color-pool' };
+  const tableSize: PoolTableSize =
+    config?.tableSize === 'standard' || config?.tableSize === 'large' ? config.tableSize : 'auto';
+  const safe: PoolConfig = {
+    mode: config?.mode === '8-ball-7' ? '8-ball-7' : 'color-pool',
+    tableSize,
+  };
   const list = roomPlayers.slice(0, 4);
+  const useLarge = tableSize === 'large' || (tableSize === 'auto' && list.length >= 3);
+  const tableW = useLarge ? 420 : W;
+  const tableH = useLarge ? 260 : H;
+  const sx = tableW / W;
+  const sy = tableH / H;
   const players = list.map((p) => ({
     id: p.playerId,
     nickname: p.nickname,
@@ -51,7 +68,7 @@ export function createInitialPoolState(
     targetCount: safe.mode === '8-ball-7' ? 3 : 3,
   }));
 
-  const balls: PoolBall[] = [{ id: 0, ownerId: null, color: '#F8FAFC', x: 74, y: 100, vx: 0, vy: 0, potted: false }];
+  const balls: PoolBall[] = [{ id: 0, ownerId: null, color: '#F8FAFC', x: Math.round(74 * sx), y: tableH / 2, vx: 0, vy: 0, potted: false }];
   let ballId = 1;
   if (safe.mode === '8-ball-7') {
     const pal = ['#FACC15', '#3B82F6', '#EF4444', '#A855F7', '#F97316', '#22C55E', '#EC4899'];
@@ -62,15 +79,14 @@ export function createInitialPoolState(
         id: i === 3 ? 8 : ballId++,
         ownerId: null,
         color: i === 3 ? '#0F172A' : pal[i],
-        x: 210 + col * 20,
-        y: 100 + row * 21,
+        x: Math.round(210 * sx) + col * 20,
+        y: tableH / 2 + row * 21,
         vx: 0,
         vy: 0,
         potted: false,
       });
     }
   } else {
-    // Authentic 2-4p Colour Pool: 3 balls per player!
     const total = players.length * 3;
     for (let i = 0; i < total; i++) {
       const owner = players[i % players.length];
@@ -80,8 +96,8 @@ export function createInitialPoolState(
         id: ballId++,
         ownerId: owner.id,
         color: owner.color,
-        x: 196 + col * 22,
-        y: 78 + row * 22,
+        x: Math.round(196 * sx) + col * 22,
+        y: Math.round(78 * sy) + row * 22,
         vx: 0,
         vy: 0,
         potted: false,
@@ -91,6 +107,8 @@ export function createInitialPoolState(
 
   return {
     config: safe,
+    tableW,
+    tableH,
     players,
     balls,
     turnIndex: 0,
@@ -126,6 +144,9 @@ export function reducePool(
   let won = false;
 
   // Deterministic sub-stepped elastic ball physics settling
+  const tw = state.tableW || W;
+  const th = state.tableH || H;
+  const pockets = makePoolPockets(tw, th);
   const subDt = 0.016;
   for (let step = 0; step < 90; step++) {
     let anyMoving = false;
@@ -139,14 +160,14 @@ export function reducePool(
       else anyMoving = true;
 
       if (b.x < 18) { b.x = 18; b.vx = Math.abs(b.vx) * 0.85; }
-      if (b.x > W - 18) { b.x = W - 18; b.vx = -Math.abs(b.vx) * 0.85; }
+      if (b.x > tw - 18) { b.x = tw - 18; b.vx = -Math.abs(b.vx) * 0.85; }
       if (b.y < 18) { b.y = 18; b.vy = Math.abs(b.vy) * 0.85; }
-      if (b.y > H - 18) { b.y = H - 18; b.vy = -Math.abs(b.vy) * 0.85; }
+      if (b.y > th - 18) { b.y = th - 18; b.vy = -Math.abs(b.vy) * 0.85; }
 
-      if (POCKETS.some((pk) => Math.hypot(b.x - pk.x, b.y - pk.y) < 18)) {
+      if (pockets.some((pk) => Math.hypot(b.x - pk.x, b.y - pk.y) < 18)) {
         if (b.id === 0) {
           scratched = true;
-          b.x = 74; b.y = 100; b.vx = 0; b.vy = 0;
+          b.x = Math.round(74 * (tw / W)); b.y = th / 2; b.vx = 0; b.vy = 0;
         } else {
           b.potted = true; b.vx = 0; b.vy = 0;
           if (state.config.mode === 'color-pool') {

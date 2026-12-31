@@ -1,11 +1,14 @@
 import type { BotDifficulty, RoomPlayer } from '../../types/protocol';
 
+export type SumoRingSize = 'auto' | 'standard' | 'large';
+
 export interface SumoConfig {
   teams2v2: boolean;
   bestOf: 3 | 5;
+  ringSize?: SumoRingSize;
 }
 
-export const DEFAULT_SUMO_CONFIG: SumoConfig = { teams2v2: false, bestOf: 3 };
+export const DEFAULT_SUMO_CONFIG: SumoConfig = { teams2v2: false, bestOf: 3, ringSize: 'auto' };
 
 export interface SumoWrestler {
   id: string;
@@ -26,6 +29,8 @@ export interface SumoWrestler {
 
 export interface SumoState {
   config: SumoConfig;
+  arenaSize: number;
+  baseRing: number;
   wrestlers: SumoWrestler[];
   ringRadius: number;
   round: number;
@@ -48,15 +53,18 @@ const BASE_RING = 132;
 const SPIN_RATE = 2.4; // rad/s clockwise when NOT holding
 
 function spawnWrestlers(
-  existing: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; wins: number }>
+  existing: Array<{ id: string; nickname: string; color: string; emoji: string; team: 0 | 1; wins: number }>,
+  arenaSize: number
 ): SumoWrestler[] {
+  const center = arenaSize / 2;
+  const dist = Math.round(arenaSize * 0.2);
   const n = existing.length;
   return existing.map((p, i) => {
     const ang = (i / n) * Math.PI * 2;
     return {
       ...p,
-      x: CENTER + Math.cos(ang) * 58,
-      y: CENTER + Math.sin(ang) * 58,
+      x: center + Math.cos(ang) * dist,
+      y: center + Math.sin(ang) * dist,
       vx: 0,
       vy: 0,
       angle: ang + Math.PI,
@@ -69,11 +77,14 @@ function spawnWrestlers(
 
 export function createInitialSumoState(
   roomPlayers: RoomPlayer[],
-  config: SumoConfig = DEFAULT_SUMO_CONFIG
+  config: Partial<SumoConfig> = DEFAULT_SUMO_CONFIG
 ): SumoState {
+  const ringSize: SumoRingSize =
+    config?.ringSize === 'standard' || config?.ringSize === 'large' ? config.ringSize : 'auto';
   const safe: SumoConfig = {
     teams2v2: Boolean(config?.teams2v2),
     bestOf: config?.bestOf === 5 ? 5 : 3,
+    ringSize,
   };
   const base = roomPlayers.slice(0, 4).map((p, i) => ({
     id: p.playerId,
@@ -83,10 +94,15 @@ export function createInitialSumoState(
     team: (i % 2) as 0 | 1,
     wins: 0,
   }));
+  const useLarge = ringSize === 'large' || (ringSize === 'auto' && base.length >= 3);
+  const arenaSize = useLarge ? 400 : 320;
+  const baseRing = useLarge ? 174 : BASE_RING;
   return {
     config: safe,
-    wrestlers: spawnWrestlers(base),
-    ringRadius: BASE_RING,
+    arenaSize,
+    baseRing,
+    wrestlers: spawnWrestlers(base, arenaSize),
+    ringRadius: baseRing,
     round: 1,
     simTimeMs: 0,
     lastCollisionSeq: 0,
@@ -111,8 +127,11 @@ function stepPhysics(state: SumoState, dtMs: number): SumoState {
   }
   const dtSec = dt / 1000;
   const simTimeMs = state.simTimeMs + dt;
+  const arenaSize = state.arenaSize || CENTER * 2;
+  const center = arenaSize / 2;
+  const baseRing = state.baseRing || BASE_RING;
   const ringRadius =
-    simTimeMs > 22000 ? Math.max(66, BASE_RING - ((simTimeMs - 22000) / 1000) * 6.5) : BASE_RING;
+    simTimeMs > 22000 ? Math.max(Math.round(baseRing * 0.5), baseRing - ((simTimeMs - 22000) / 1000) * 6.5) : baseRing;
   const wrestlers = state.wrestlers.map((w) => ({ ...w }));
   let lastCollisionSeq = state.lastCollisionSeq;
   const seq = state.seq + 1;
@@ -171,7 +190,7 @@ function stepPhysics(state: SumoState, dtMs: number): SumoState {
   let banner = state.lastBanner;
   for (const w of wrestlers) {
     if (!w.alive) continue;
-    if (Math.hypot(w.x - CENTER, w.y - CENTER) > ringRadius + 4) {
+    if (Math.hypot(w.x - center, w.y - center) > ringRadius + 4) {
       w.alive = false;
       banner = `💥 ${w.nickname} knocked out of the Dohyo!`;
     }
@@ -208,8 +227,8 @@ function stepPhysics(state: SumoState, dtMs: number): SumoState {
   }
   return {
     ...state,
-    wrestlers: spawnWrestlers(updated),
-    ringRadius: BASE_RING,
+    wrestlers: spawnWrestlers(updated, arenaSize),
+    ringRadius: baseRing,
     round: state.round + 1,
     simTimeMs: 0,
     lastCollisionSeq,
