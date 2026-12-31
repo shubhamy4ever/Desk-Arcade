@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bot, Gamepad2, Radio, RotateCcw, Smartphone, Users, WifiOff } from 'lucide-react';
+import { Bot, Radio, RotateCcw, Smartphone, Users, WifiOff } from 'lucide-react';
 import { playSfx, playTestSound } from '../audio/sfxEngine';
 import { AVATAR_EMOJIS, PLAYER_COLORS } from '../engine/colors';
 import { parseHostAddress, type SavedRoomTarget, type UserPreferences } from '../network/storage';
@@ -82,8 +82,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <WifiOff className="h-3 w-3" />
             Offline LAN Hub
           </div>
-          <h1 className="text-4xl font-black tracking-tight text-white flex items-center justify-center gap-2.5">
-            <Gamepad2 className="h-9 w-9 text-cyan-400" />
+          <h1 className="text-4xl font-black tracking-tight text-white flex items-center justify-center gap-3">
+            <img
+              src="/icon-192.png"
+              alt="Desk Arcade logo"
+              className="h-11 w-11 rounded-2xl shadow-[0_0_24px_rgba(34,211,238,0.28)]"
+            />
             Desk Arcade
           </h1>
           <p className="text-xs text-slate-400 max-w-xs mx-auto">
